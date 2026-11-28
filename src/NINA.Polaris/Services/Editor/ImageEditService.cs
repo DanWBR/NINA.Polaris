@@ -454,10 +454,16 @@ public class ImageEditService : IDisposable {
 
     private static void EncodeToFile(byte[] buf, int w, int h, int channels,
                                       string format, int quality, string path) {
+        // Skia ships no TIFF encoder, so a .tif goes through our own writer:
+        // a real baseline TIFF, 8 bits per sample like the rest of the editor.
+        var f = format.ToLowerInvariant();
+        if (f is "tif" or "tiff") {
+            NINA.Image.FileFormat.TIFF.TiffWriter.Write8(buf, w, h, channels == 1 ? 1 : 3, path);
+            return;
+        }
         using var bmp = WrapAsSkiaBitmap(buf, w, h, channels);
-        var fmt = format.ToLowerInvariant() switch {
+        var fmt = f switch {
             "png" => SKEncodedImageFormat.Png,
-            "tif" or "tiff" => SKEncodedImageFormat.Png, // Skia ships no TIFF; PNG used as 8-bit-lossless surrogate
             _ => SKEncodedImageFormat.Jpeg
         };
         SKBitmap toEncode = bmp;
