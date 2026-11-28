@@ -1571,37 +1571,111 @@
     opacity: 0.6;
 }
 
-/* AI Tools, dedicated second toolbar row directly under the main FILES
-   toolbar. Visually distinct (subtle accent-tinted background + a leading
-   label) so the in-browser ONNX/AI model tools read as their own group. */
-.files-ai-toolbar {
-    padding-top: 4px;
-    padding-bottom: 4px;
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-secondary));
+/* The single STUDIO tool bar: the scrolling row of essentials + most used
+   tools, then the More tools button outside the scroller, so the menu that
+   drops from it isn't clipped by the row's overflow. */
+.files-toolbar-one {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    flex-shrink: 0;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
 }
-.files-ai-label {
-    font-size: 11px;
+.files-toolbar-one .files-tools-bar {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-bottom: none;
+}
+.files-more-wrap {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 8px;
+    border-left: 1px solid var(--border);
+}
+.files-more-btn {
+    height: calc(26px * var(--pad-scale, 1));
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    white-space: nowrap;
+}
+.files-more-btn .files-icon { margin-right: 6px; width: auto; }
+.files-more-caret { margin-left: 6px; font-size: 10px; opacity: 0.7; }
+/* On a phone the caption would take a third of the bar; the ⋯ and the
+   tooltip carry it. */
+@media (max-width: 480px) {
+    .files-more-btn .files-icon-label { display: none; }
+    .files-more-btn .files-icon { margin-right: 0; }
+    .files-more-wrap { padding: 0 8px 0 6px; }
+}
+/* The menu spans the width of the explorer, under the bar, with the tool
+   groups laid out in as many columns as fit. */
+.files-more-menu {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 8px;
+    right: 8px;
+    z-index: 40;
+    max-height: min(60vh, 520px);
+    overflow-y: auto;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px 16px;
+    align-items: start;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.files-more-group { min-width: 0; }
+/* The Siril scripts are many: they take a full row with their own columns
+   instead of one very tall column. */
+.files-more-group-wide { grid-column: 1 / -1; }
+.files-more-group-wide .files-more-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    column-gap: 16px;
+}
+.files-more-title {
+    margin: 0 6px 4px;
+    font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.04em;
     text-transform: uppercase;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
-    margin-right: 4px;
-    user-select: none;
 }
+.files-more-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 6px;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    color: var(--text-primary, var(--text));
+    font-size: 13px;
+    cursor: pointer;
+}
+.files-more-item:hover:not(:disabled) { background: var(--bg-tertiary, rgba(255, 255, 255, 0.06)); }
+.files-more-item:disabled { color: var(--text-muted); cursor: default; }
+.files-more-icon { flex: 0 0 18px; text-align: center; line-height: 1; }
+.files-more-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The three STUDIO toolbars (FILE TOOLS, PROCESSING TOOLS, SIRIL SCRIPTS)
-   each stay exactly one row and scroll sideways instead of wrapping. Every
-   tool adds a labelled pill, so a wrapping row grows to 2-3 lines and steals
-   that height from the file list under it, and worse, the rows below it jump
-   whenever one of them gains or loses a line. The phone-width rules in
+/* The STUDIO tool bar stays exactly one row and scrolls sideways instead of
+   wrapping. Every tool adds a labelled pill, so a wrapping row grows to 2-3
+   lines and steals that height from the file list under it. The phone-width rules in
    09-mobile.css cannot fix it: these panels are routinely far NARROWER than
    the viewport (they sit beside other panes), so the constraint is the
    CONTAINER, not the screen, and a media query never fires. Same treatment
    09-mobile.css gives the toolbars on a phone, applied at every width.
    Scoped with .files-actions so it outranks that rule's flex-wrap: wrap
    regardless of file order. */
-.files-toolbars .files-actions,
-.files-actions.files-scripts-toolbar {
+.files-toolbars .files-actions {
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
@@ -1609,8 +1683,7 @@
     scrollbar-width: thin;
 }
 /* Pills keep their natural size instead of being squashed to fit. */
-.files-toolbars .files-actions > *,
-.files-actions.files-scripts-toolbar > * { flex: 0 0 auto; }
+.files-toolbars .files-actions > * { flex: 0 0 auto; }
 /* Slim, unobtrusive scrollbar so the row reads as swipeable.
    This bar was briefly hidden to stop the file list jumping between the two
    clicks of a double-click: a horizontal scrollbar ADDS to the height of a
@@ -1622,15 +1695,12 @@
    same buttons, so its width no longer depends on what is selected. The bar
    can stay, and _hscrollBind() in app.js makes a plain wheel scroll it so
    nobody has to aim at 5 px of scrollbar. */
-.files-toolbars .files-actions::-webkit-scrollbar,
-.files-actions.files-scripts-toolbar::-webkit-scrollbar { height: 8px; }
-.files-toolbars .files-actions::-webkit-scrollbar-thumb,
-.files-actions.files-scripts-toolbar::-webkit-scrollbar-thumb {
+.files-toolbars .files-actions::-webkit-scrollbar { height: 8px; }
+.files-toolbars .files-actions::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--accent) 45%, transparent);
     border-radius: 4px;
 }
-.files-toolbars .files-actions::-webkit-scrollbar-thumb:hover,
-.files-actions.files-scripts-toolbar::-webkit-scrollbar-thumb:hover {
+.files-toolbars .files-actions::-webkit-scrollbar-thumb:hover {
     background: color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
@@ -1682,10 +1752,9 @@
         border-bottom: none;
         border-left: 1px solid var(--border);
     }
-    /* Icon-only in the rails: captions + the FILE/PROCESSING TOOLS
-       labels would force a wide column for no benefit. */
-    .files-toolbars .files-icon-label,
-    .files-toolbars .files-ai-label {
+    /* Icon-only in the rail: the captions would force a wide column for
+       no benefit. */
+    .files-toolbars .files-icon-label {
         display: none;
     }
     .files-toolbars .files-actions-icons .btn.btn-icon {
@@ -1702,6 +1771,34 @@
         height: 1px;
         margin: 4px 0;
         flex: 0 0 auto;
+    }
+    /* The single bar is one rail: tools on top, More tools at its foot, and
+       the menu opens to the LEFT of the rail, over the list. */
+    .files-toolbar-one {
+        flex-direction: column;
+        border-bottom: none;
+        border-left: 1px solid var(--border);
+    }
+    .files-toolbar-one .files-tools-bar {
+        flex: 1 1 auto;
+        min-height: 0;
+        border-left: none;
+    }
+    .files-more-wrap {
+        justify-content: center;
+        padding: 6px 5px;
+        border-left: none;
+        border-top: 1px solid var(--border);
+    }
+    .files-more-btn { width: 34px; padding: 0; justify-content: center; }
+    .files-more-btn .files-icon { margin-right: 0; }
+    .files-more-caret { display: none; }
+    .files-more-menu {
+        top: 0;
+        left: auto;
+        right: calc(100% + 2px);
+        width: min(560px, 70vw);
+        max-height: 100%;
     }
 }
 

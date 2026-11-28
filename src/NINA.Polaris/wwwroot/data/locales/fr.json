@@ -5639,5 +5639,11 @@
   "Sweeping, point {n}": "Balayage, point {n}",
   "Focused at {pos}, {pct}% sharper than at the start.": "Mise au point à {pos}, {pct} % plus net qu'au départ.",
   "Focused at {pos}.": "Mise au point à {pos}.",
-  "Autofocus failed: {err}": "La mise au point auto a échoué : {err}"
+  "Autofocus failed: {err}": "La mise au point auto a échoué : {err}",
+  "More tools": "Plus d'outils",
+  "Every Studio tool, grouped. The 4 you use most also sit on the bar.": "Tous les outils du Studio, par groupe. Les 4 que vous utilisez le plus sont aussi dans la barre.",
+  "File": "Fichier",
+  "Selection": "Sélection",
+  "Processing": "Traitement",
+  "Colour and cleanup": "Couleur et nettoyage"
 }

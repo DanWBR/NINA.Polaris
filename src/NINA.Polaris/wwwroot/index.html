@@ -44,7 +44,7 @@
          ?v= cache-bust token, bumped together on every deploy. -->
     <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261112-navorder">
     <link rel="stylesheet" href="/css/parts/02-imaging-panels.css?v=20261126-tapfocus">
-    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261119-modalscroll">
+    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261128-onebar">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261127-skyrotcard">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
     <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261011-kblift">
@@ -14276,6 +14276,8 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                 <div class="files-clipboard" x-show="files.clipboard" x-cloak>
                     <span x-text="(files.clipboard?.mode || '') + ' ' + (files.clipboard?.paths?.length || 0) + ' item(s)'"></span>
                     <span class="text-muted" x-text="'from ' + (files.clipboard?.sourceDir || '')"></span>
+                    <button class="btn btn-sm btn-primary" @click="filesPaste()"
+                            title="Paste clipboard contents into the current folder">Paste</button>
                     <button class="btn btn-sm" @click="files.clipboard = null">Clear</button>
                 </div>
 
@@ -14286,392 +14288,75 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                      on the RIGHT of the list, giving the list their height. -->
                 <div class="files-body">
                 <div class="files-toolbars">
-                <!-- Action toolbar, icon-only. Every button has a
-                     `title` for the tooltip; native browser behaviour
-                     covers both desktop hover and mobile long-press
-                     (iOS Safari and modern Android Chrome both pop
-                     the title text on long-touch). `aria-label` mirrors
-                     `title` for screen readers. Logical groups
-                     (file ops / edit ops / AI ops / studio root) are
-                     separated by thin `files-actions-sep` dividers
-                     so the toolbar stays scannable at a glance. -->
-                <div class="files-actions files-actions-icons">
-                    <span class="files-ai-label" aria-hidden="true">FILE TOOLS</span>
-                    <!-- Set the current/selected folder as the Studio scan root.
-                         First in the toolbar: it's the primary action here. -->
-                    <button class="btn btn-sm btn-icon btn-primary"
-                            @click="filesSetStudioRoot()"
-                            :title="filesSelectedDir() ? 'Set the selected folder as the Studio scan root' : 'Set the current folder as the Studio scan root'"
-                            aria-label="Set as Studio root">
-                        <span class="files-icon">⭐</span>
-                        <span class="files-icon-label">Studio root</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- File ops -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesMkdir()"
-                            title="New folder" aria-label="New folder">
-                        <span class="files-icon">+</span>
-                        <span class="files-icon-label">New folder</span>
-                    </button>
-                    <label class="btn btn-sm btn-icon" style="cursor:pointer"
-                           title="Upload files from your device" aria-label="Upload">
-                        <span class="files-icon">⬆</span>
-                        <span class="files-icon-label">Upload</span>
-                        <input type="file" multiple style="display:none"
-                               @change="filesUpload($event.target.files); $event.target.value = ''">
-                    </label>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesDownload()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Download selected (single file or ZIP for multiple)"
-                            aria-label="Download">
-                        <span class="files-icon">⬇</span>
-                        <span class="files-icon-label">Download</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesShareSelected()"
-                            :disabled="!filesCanShare()"
-                            title="Share the selected file. A FITS is shared as the rendered image, so it opens anywhere."
-                            aria-label="Share">
-                        <span class="files-icon">&#x21AA;</span>
-                        <span class="files-icon-label">Share</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesSendToCloud()"
-                            :disabled="files.selectedPaths.length !== 1"
-                            title="Upload the selected folder to the storage target. The local copy stays."
-                            aria-label="Send to storage">
-                        <span class="files-icon">&#9729;</span>
-                        <span class="files-icon-label">Send to cloud</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesCopy()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Copy selected to clipboard" aria-label="Copy">
-                        <span class="files-icon">📋</span>
-                        <span class="files-icon-label">Copy</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesCut()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Cut selected to clipboard" aria-label="Cut">
-                        <span class="files-icon">✂</span>
-                        <span class="files-icon-label">Cut</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesPaste()"
-                            :disabled="!files.clipboard"
-                            title="Paste clipboard contents into the current folder"
-                            aria-label="Paste">
-                        <span class="files-icon">📥</span>
-                        <span class="files-icon-label">Paste</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesRename()"
-                            :disabled="files.selectedPaths.length !== 1"
-                            title="Rename selected file or folder" aria-label="Rename">
-                        <span class="files-icon">✏</span>
-                        <span class="files-icon-label">Rename</span>
-                    </button>
-                    <!-- Selection helpers: select every file in this folder
-                         (directories excluded) / invert the current file
-                         selection. Always available. -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesSelectAllFiles()"
-                            :disabled="!files.entries.some(e => !e.isDirectory)"
-                            title="Select all files in this folder (folders excluded)"
-                            aria-label="Select all">
-                        <span class="files-icon">☑️</span>
-                        <span class="files-icon-label">Select all</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesInvertSelection()"
-                            :disabled="!files.entries.some(e => !e.isDirectory)"
-                            title="Invert selection: select the files that aren't selected, deselect the rest"
-                            aria-label="Invert selection">
-                        <span class="files-icon">🔀</span>
-                        <span class="files-icon-label">Invert</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Open the selected image in the viewer (same as a
-                         double-click/double-tap on the row, made discoverable). -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesViewSelected()"
-                            :disabled="files.selectedPaths.length !== 1 || !!filesSelectedDir()"
-                            title="View: open the selected image in the viewer (or double-click the row)"
-                            aria-label="View">
-                        <span class="files-icon">👁️</span>
-                        <span class="files-icon-label">View</span>
-                    </button>
-                    <!-- Batch rename FITS files from their header fields
-                         (e.g. {OBJECT}_{FILTER}_{EXPTIME}s_{n:03}). Preview
-                         before applying. Enabled for one or more selected. -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="batchRenameOpen()"
-                            :disabled="files.selectedPaths.length < 1"
-                            title="Batch rename selected files from FITS header fields"
-                            aria-label="Batch rename">
-                        <span class="files-icon">🏷</span>
-                        <span class="files-icon-label">Batch</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon btn-danger"
-                            @click="filesDelete()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Delete selected (asks for confirmation)"
-                            aria-label="Delete">
-                        <span class="files-icon">🗑</span>
-                        <span class="files-icon-label">Delete</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Edit ops. GX-12d: arbitrary two-file before/after
-                         comparator. Reuses the GraXpert run modal, select any
-                         two files (FITS or raster) for the slider-divider
-                         viewer. The earlier-sorted file is BEFORE so a master
-                         next to its _denoise sibling lands the right way
-                         around by default. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 2
-                                       || filesSelectionHasDir()"
-                            @click="filesCompareSelected()"
-                            title="Compare the two selected files in a before/after viewer"
-                            aria-label="Compare">
-                        <span class="files-icon">↔</span>
-                        <span class="files-icon-label">Compare</span>
-                    </button>
-                </div>
-
-                <!-- AI Tools, dedicated second toolbar grouping the editing
-                     tools plus every in-browser ONNX model tool: StarNet
-                     remove-stars, GraXpert BGE / deconvolution / denoise, and
-                     Polaris's own halo removal + upscaling. AI-TOOLS-DISCOVERY:
-                     the AI buttons are always offered (onnxToolOffered /
-                     onnxStarnetAvailable now count downloadable models too) and
-                     pull their model on demand, so nothing hides just because a
-                     model hasn't been downloaded yet. The bar is always shown,
-                     it also carries the non-AI editing tools (Blend/Edit/Crop/
-                     Analyze/Solve/…) which must never depend on a model. -->
-                <div class="files-actions files-actions-icons files-ai-toolbar"
-                     x-show="true">
-                    <span class="files-ai-label" aria-hidden="true">PROCESSING TOOLS</span>
-                    <!-- Edit / analysis tools (moved off the file bar). -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 2
-                                       || filesSelectionHasDir()"
-                            @click="blendOpenForSelection()"
-                            title="Image Blend: recombine two images (e.g. starless + stars) with independent stretch + Screen blend"
-                            aria-label="Image Blend">
-                        <span class="files-icon">🎚️</span>
-                        <span class="files-icon-label">Blend</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon" data-tour="studio-editor"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="filesOpenInEditor()"
-                            title="Open this file in the Lightroom-style editor"
-                            aria-label="Edit">
-                        <span class="files-icon">🎨</span>
-                        <span class="files-icon-label">Edit</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="cropOpenForFile(files.selectedPaths[0])"
-                            title="Crop a rectangle from this image (saves as _crop.fits)"
-                            aria-label="Crop">
-                        <span class="files-icon">⌗</span>
-                        <span class="files-icon-label">Crop</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="analyzeOpenForFile(files.selectedPaths[0])"
-                            title="Analyze tilt &amp; aberrations in this image"
-                            aria-label="Analyze">
-                        <span class="files-icon">🔬</span>
-                        <span class="files-icon-label">Analyze</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null
-                                       || filesSolveBusy"
-                            @click="filesOpenSolveModal(files.selectedPaths[0])"
-                            :title="filesSolveBusy
-                                ? 'Plate solve in progress...'
-                                : 'Plate solve: identify RA/Dec/rotation from this FITS'"
-                            aria-label="Plate solve">
-                        <span class="files-icon" x-show="!filesSolveBusy">🎯</span>
-                        <span class="files-icon" x-show="filesSolveBusy">⏳</span>
-                        <span class="files-icon-label">Solve</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="starColorOpenModal(files.selectedPaths[0])"
-                            title="Star colour repair (SVBony debayer fringe). Select one OSC frame; run before BGE."
-                            aria-label="Star colour repair">
-                        <span class="files-icon" x-text="starColor.busy ? '⏳' : '🔘'"></span>
-                        <span class="files-icon-label">Star fix</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="violetHaloOpenModal(files.selectedPaths[0])"
-                            title="Violet halo: removes the out-of-focus violet skirt an ED doublet leaves around bright stars. Select one OSC frame."
-                            aria-label="Violet halo">
-                        <span class="files-icon" x-text="violetHalo.busy ? '⏳' : '🟣'"></span>
-                        <span class="files-icon-label">Violet halo</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="debugTools" x-cloak
-                            :disabled="files.selectedPaths.length !== 1 || filesToLiveBusy"
-                            @click="filesLoadIntoLive(files.selectedPaths[0])"
-                            title="Load this FITS into the LIVE panel through the same path a camera frame takes, so the stretch sliders and the histogram can be tried on a known file."
-                            aria-label="Load into LIVE">
-                        <span class="files-icon" x-text="filesToLiveBusy ? '⏳' : '📡'"></span>
-                        <span class="files-icon-label">To LIVE</span>
-                    </button>
-                    <!-- Colour calibration on a plate-solved RGB master: PCC
-                         (APASS B-V) and SPCC (spectral integration). One file. -->
-                    <!-- WAVE-3: wavelets belonged in the workflow builder only,
-                         which is not how a planetary stack gets tuned. Same row
-                         as the other single-file tools. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="waveOpenModal(files.selectedPaths[0])"
-                            title="Wavelet layers: sharpen or soften each detail scale on its own, with a live preview. The planetary sharpening tool."
-                            aria-label="Wavelet layers">
-                        <span class="files-icon" x-text="wave.busy ? '⏳' : '〰️'"></span>
-                        <span class="files-icon-label">Wavelets</span>
-                    </button>
-                    <!-- Dust-mote removal: detect the soft circular dust shadows
-                         and divide them out with a local synthetic flat, live
-                         preview, then open the before/after comparator. One file. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="dustOpenModal(files.selectedPaths[0])"
-                            title="Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview."
-                            aria-label="Dust mote removal">
-                        <span class="files-icon" x-text="dust.busy ? '⏳' : '🟤'"></span>
-                        <span class="files-icon-label">Dust motes</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="pccOpenModal(files.selectedPaths[0])"
-                            title="Photometric Color Calibration (PCC): white-balance a plate-solved RGB master from APASS star colours."
-                            aria-label="Photometric Color Calibration">
-                        <span class="files-icon" x-text="pcc.busy ? '⏳' : '🎨'"></span>
-                        <span class="files-icon-label">PCC</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="spccOpenModal(files.selectedPaths[0])"
-                            title="SpectroPhotometric Color Calibration (SPCC): integrate star spectra through your sensor + filter response."
-                            aria-label="SpectroPhotometric Color Calibration">
-                        <span class="files-icon" x-text="spcc.busy ? '⏳' : '🌈'"></span>
-                        <span class="files-icon-label">SPCC</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Remove stars (StarNet++), writes _starless + _stars,
-                         then opens the before/after comparator. One file. -->
-                    <button class="btn btn-sm btn-icon" data-tour="studio-starremoval"
-                            x-show="onnxStarnetAvailable()"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null
-                                       || starRemoval.busy"
-                            @click="starRemovalRunForSelection()"
-                            title="Remove stars (StarNet++): writes _starless + _stars, then shows original vs starless"
-                            aria-label="Remove stars">
-                        <span class="files-icon" x-text="starRemoval.busy ? '⏳' : '🌠'"></span>
-                        <span class="files-icon-label">Starless</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- GraXpert ONNX/CLI ops: BGE / decon / denoise. -->
-                    <button class="btn btn-sm btn-icon"
-                            x-show="graxpert.status?.available
-                                   || onnxToolOffered('background-extraction')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('background-extraction')"
-                            data-tour="studio-bge"
-                            title="AI Background Extraction: remove gradients (GraXpert or Polaris model, in-browser or CLI)"
-                            aria-label="Background extraction">
-                        <span class="files-icon">🌃</span>
-                        <span class="files-icon-label">BGE</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="deconAvailable()"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('deconvolution')"
-                            data-tour="studio-decon"
-                            title="Image Sharpen / Detail: deconvolution &amp; detail enhancement (GraXpert/Polaris model or classical measured-PSF Richardson-Lucy)"
-                            aria-label="Sharpen / Detail">
-                        <span class="files-icon">🌌</span>
-                        <span class="files-icon-label">Detail</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="graxpert.status?.supportsDenoising
-                                   || onnxToolOffered('denoising')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('denoising')"
-                            data-tour="studio-denoise"
-                            title="AI Denoise: reduce noise (GraXpert or Polaris model)"
-                            aria-label="Denoise">
-                        <span class="files-icon">🫧</span>
-                        <span class="files-icon-label">Denoise</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"
-                          x-show="onnxToolOffered('halo-removal')
-                                  || onnxToolOffered('upscaling')"></span>
-                    <!-- Polaris's own models (polaris-ai): halo removal + upscale. -->
-                    <button class="btn btn-sm btn-icon"
-                            x-show="onnxToolOffered('halo-removal')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('halo-removal')"
-                            data-tour="studio-halo"
-                            title="Halo removal: remove reflection halos around bright stars (Polaris AI)"
-                            aria-label="Halo removal">
-                        <span class="files-icon">✨</span>
-                        <span class="files-icon-label">Halo</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="onnxToolOffered('upscaling')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('upscaling')"
-                            data-tour="studio-upscale"
-                            title="Upscale: AI super-resolution (2× / 4×, Polaris AI)"
-                            aria-label="Upscale">
-                        <span class="files-icon">📈</span>
-                        <span class="files-icon-label">Upscale</span>
-                    </button>
-                </div>
-
-                <!-- SIRIL SCRIPTS, every ported Siril script, always, in one
-                     stable order. What differs between them is how many files
-                     they consume, and that is now shown by whether a button is
-                     enabled rather than by taking it away: a frame script needs
-                     exactly one file selected, a folder script always has a
-                     folder to work on.
-                     The bar used to swap sets with the selection, 17 buttons
-                     against 4, so every click redrew it, the horizontal
-                     scrollbar came and went, and the file list moved between
-                     the two clicks of a double-click. Replaces the even older
-                     split, where the same feature lived both in a bar inside
-                     the image viewer and in a dropdown on the file toolbar,
-                     under two different names. -->
-                <div class="files-actions files-actions-icons files-ai-toolbar files-scripts-toolbar"
+                <!-- One STUDIO tool bar. The essentials always sit on it; after
+                     them come the 4 tools this device has used most; every
+                     other tool, the Siril scripts included, is in More tools,
+                     grouped. The buttons and the menu are drawn from
+                     STUDIO_TOOLS in app.js, so a new tool is added there once.
+                     The More button sits outside the scrolling row, so the
+                     menu isn't clipped by it. -->
+                <div class="files-toolbar-one"
                      x-init="cardInit(() => loadScripts())"
-                     x-show="studioScripts().length" x-cloak>
-                    <span class="files-ai-label" aria-hidden="true">SIRIL SCRIPTS</span>
-                    <template x-for="s in studioScripts()" :key="s.path">
-                        <button class="btn btn-sm btn-icon"
-                                :disabled="scripts.busy || !scriptApplies(s)"
-                                @click="runStudioScript(s.path)"
-                                :title="scriptTitle(s)" :aria-label="s.displayName">
-                            <span class="files-icon" x-text="s.icon"></span>
-                            <span class="files-icon-label" x-text="s.displayName"></span>
+                     @click.outside="studioToolsMenuOutside($event)">
+                    <div class="files-actions files-actions-icons files-tools-bar">
+                        <template x-for="t in studioEssentialTools()" :key="t.id">
+                            <button class="btn btn-sm btn-icon"
+                                    :class="{ 'btn-primary': t.primary, 'btn-danger': t.danger }"
+                                    :disabled="!studioToolEnabled(t)"
+                                    @click="studioRunTool(t)"
+                                    :title="studioToolTitle(t)" :aria-label="t.label"
+                                    :data-tour="t.tour || null">
+                                <span class="files-icon" x-text="studioToolIcon(t)"></span>
+                                <span class="files-icon-label" x-text="t.label"></span>
+                            </button>
+                        </template>
+                        <span class="files-actions-sep" aria-hidden="true"
+                              x-show="studioSlotTools().length"></span>
+                        <template x-for="t in studioSlotTools()" :key="t.id">
+                            <button class="btn btn-sm btn-icon files-tool-slot"
+                                    :disabled="!studioToolEnabled(t)"
+                                    @click="studioRunTool(t)"
+                                    :title="studioToolTitle(t)" :aria-label="t.label">
+                                <span class="files-icon" x-text="studioToolIcon(t)"></span>
+                                <span class="files-icon-label" x-text="t.label"></span>
+                            </button>
+                        </template>
+                    </div>
+                    <div class="files-more-wrap">
+                        <button class="btn btn-sm files-more-btn"
+                                :class="files.toolsMenuOpen ? 'btn-active' : ''"
+                                @click="studioToggleToolsMenu()"
+                                :aria-expanded="files.toolsMenuOpen ? 'true' : 'false'"
+                                title="Every Studio tool, grouped. The 4 you use most also sit on the bar."
+                                aria-label="More tools">
+                            <span class="files-icon">⋯</span>
+                            <span class="files-icon-label">More tools</span>
+                            <span class="files-more-caret" aria-hidden="true">▾</span>
                         </button>
-                    </template>
+                    </div>
+                    <div class="files-more-menu" x-show="files.toolsMenuOpen" x-cloak>
+                        <template x-for="g in studioToolGroups()" :key="g.name">
+                            <div class="files-more-group"
+                                 :class="g.name === 'Siril scripts' ? 'files-more-group-wide' : ''">
+                                <div class="files-more-title" x-text="g.name"></div>
+                                <div class="files-more-items">
+                                <template x-for="t in g.tools" :key="t.id">
+                                    <button class="files-more-item"
+                                            :disabled="!studioToolEnabled(t)"
+                                            @click="studioRunTool(t, true)"
+                                            :title="studioToolTitle(t)"
+                                            :data-tour="t.tour || null">
+                                        <span class="files-more-icon" x-text="studioToolIcon(t)"></span>
+                                        <span class="files-more-label" x-text="t.label"></span>
+                                    </button>
+                                </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
                 </div>
+                <input type="file" multiple x-ref="filesUploadInput" style="display:none"
+                       @change="filesUpload($event.target.files); $event.target.value = ''">
                 </div><!-- /.files-toolbars -->
                 <div class="files-main">
 
@@ -26986,10 +26671,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261126-tapfocus"></script>
+    <script src="/js/app.js?v=20261128-onebar"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
-    <script src="/js/tour.js?v=20260728-bartour"></script>
+    <script src="/js/tour.js?v=20261128-onebar"></script>
     <!-- Touch tooltips: tap-to-reveal the "?" help icons on touch devices,
          where hover `title` tooltips never show. Self-contained; coarse-pointer
          only, so desktop hover is untouched. -->

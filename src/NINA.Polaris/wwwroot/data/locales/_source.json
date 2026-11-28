@@ -5275,5 +5275,11 @@
   "Sweeping, point {n}": "",
   "Focused at {pos}, {pct}% sharper than at the start.": "",
   "Focused at {pos}.": "",
-  "Autofocus failed: {err}": ""
+  "Autofocus failed: {err}": "",
+  "More tools": "",
+  "Every Studio tool, grouped. The 4 you use most also sit on the bar.": "",
+  "File": "",
+  "Selection": "",
+  "Processing": "",
+  "Colour and cleanup": ""
 }

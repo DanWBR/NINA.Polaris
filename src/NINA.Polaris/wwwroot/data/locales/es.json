@@ -5639,5 +5639,11 @@
   "Sweeping, point {n}": "Barriendo, punto {n}",
   "Focused at {pos}, {pct}% sharper than at the start.": "Enfocado en {pos}, {pct}% más nítido que al inicio.",
   "Focused at {pos}.": "Enfocado en {pos}.",
-  "Autofocus failed: {err}": "El autoenfoque falló: {err}"
+  "Autofocus failed: {err}": "El autoenfoque falló: {err}",
+  "More tools": "Más herramientas",
+  "Every Studio tool, grouped. The 4 you use most also sit on the bar.": "Todas las herramientas del Studio, en grupos. Las 4 que más usas también están en la barra.",
+  "File": "Archivo",
+  "Selection": "Selección",
+  "Processing": "Procesamiento",
+  "Colour and cleanup": "Color y limpieza"
 }
