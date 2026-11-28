@@ -124,6 +124,30 @@ public class ColorCalibrationServiceTests {
     }
 
     [Test]
+    public async Task CoefficientsOnly_ReportsTheOffsetsWithoutWritingAFile() {
+        // The processing wizard applies the calibration in the browser: it
+        // needs the numbers, and the stack's folder must not gain a _bgneu.
+        var path = SeedRgbFits(64, 64,
+            bgR: 200, bgG: 500, bgB: 300,
+            starPeakR: 40000, starPeakG: 40000, starPeakB: 40000);
+        var before = Directory.GetFiles(Path.GetDirectoryName(path)!).Length;
+
+        var jobId = _svc.StartJob(new ColorCalibrationService.ColorCalibrationRequest(
+            FramePath: path, Mode: ColorCalibrationService.Modes.BgNeutral,
+            BgSample: "auto", CoefficientsOnly: true));
+        var status = await WaitForJob(jobId, TimeSpan.FromSeconds(10));
+
+        Assert.That(status.Stage, Is.EqualTo("done"), $"failed: {status.Error}");
+        Assert.That(status.OutputPath, Is.Null);
+        Assert.That(Directory.GetFiles(Path.GetDirectoryName(path)!).Length, Is.EqualTo(before));
+        // BG mode keeps the dimmest channel's level: R stays, G and B come
+        // down to it.
+        Assert.That(status.OffsetR, Is.EqualTo(0).Within(5));
+        Assert.That(status.OffsetG, Is.EqualTo(300).Within(5));
+        Assert.That(status.OffsetB, Is.EqualTo(100).Within(5));
+    }
+
+    [Test]
     public async Task BgNeutral_OutputCarriesRecipeInFitsHeaders() {
         var path = SeedRgbFits(32, 32, bgR: 100, bgG: 300, bgB: 200,
             starPeakR: 0, starPeakG: 0, starPeakB: 0);

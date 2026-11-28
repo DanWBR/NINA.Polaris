@@ -425,6 +425,40 @@ public static class StudioEndpoints {
             return p == null ? Results.NotFound() : Results.Ok(p);
         });
 
+        // --- Processing wizard export --------------------------------
+        // The wizard processes in the browser and sends back the finished
+        // image (16-bit TIFF or JPEG). It lands in the stack's edited/
+        // folder, next to the editor's exports, and never overwrites.
+        // multipart/form-data: source (the stack's path), ext (tif|jpg),
+        // file. Returns { path }.
+        g.MapPost("/process/save", async (HttpRequest http, FileBrowserService files,
+                                          FrameLibraryService library, CancellationToken ct) => {
+            if (!http.HasFormContentType)
+                return Results.BadRequest(new { error = "Multipart form expected." });
+            var form = await http.ReadFormAsync(ct);
+            string source = form["source"].ToString();
+            string ext = form["ext"].ToString().Trim().ToLowerInvariant();
+            if (ext != "tif" && ext != "jpg")
+                return Results.BadRequest(new { error = "ext must be tif or jpg." });
+            if (form.Files.Count == 0 || form.Files[0].Length == 0)
+                return Results.BadRequest(new { error = "Missing file part." });
+            string full;
+            try {
+                full = files.ResolveSafe(source, mustExist: true);
+            } catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or UnauthorizedAccessException) {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            if (!File.Exists(full)) return Results.BadRequest(new { error = "Source file not found." });
+
+            var outPath = ProcessedExportPath(full, ext);
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+            await using (var fs = File.Create(outPath)) {
+                await form.Files[0].CopyToAsync(fs, ct);
+            }
+            try { _ = Task.Run(() => library.RescanAsync()); } catch { /* non-fatal */ }
+            return Results.Ok(new { path = outPath });
+        }).DisableAntiforgery();
+
         // PCC pre-flight: tells the UI whether the bundled APASS
         // catalog is present so the modal can render an "OK" badge
         // (or a "run the download script" hint) before the user
@@ -566,6 +600,19 @@ public static class StudioEndpoints {
     /// <summary>Body of POST /api/studio/nightscape/preview: one frame to
     /// render (auto-stretched) so the operator can draw the horizon on it.</summary>
     public record NightscapePreviewRequest(string Frame);
+
+    /// <summary>
+    /// Where the processing wizard's export of <paramref name="source"/>
+    /// goes: <c>{dir}/edited/{stem}_processed.{ext}</c>, numbered
+    /// <c>_2</c>, <c>_3</c>... when the name is taken.
+    /// </summary>
+    public static string ProcessedExportPath(string source, string ext) {
+        var dir = Path.Combine(Path.GetDirectoryName(source) ?? ".", "edited");
+        var stem = Path.GetFileNameWithoutExtension(source) + "_processed";
+        var path = Path.Combine(dir, stem + "." + ext);
+        for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, $"{stem}_{n}.{ext}");
+        return path;
+    }
 
     /// <summary>Thrown from the preview RenderCache lambda when the
     /// frame renderer returns null (corrupt / unreadable source), so the

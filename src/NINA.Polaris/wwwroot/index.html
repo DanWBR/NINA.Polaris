@@ -47,7 +47,7 @@
     <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261128-onebar">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261127-skyrotcard">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
-    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261011-kblift">
+    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261128-pwiz">
     <link rel="stylesheet" href="/css/parts/07-guide-editor.css?v=20261119-pmfiles">
     <link rel="stylesheet" href="/css/parts/08-plan-misc.css?v=20261119-modalscroll">
     <link rel="stylesheet" href="/css/parts/09-mobile.css?v=20260801-hscroll">
@@ -22874,6 +22874,243 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
         </div>
     </div>
 
+    <!-- STUDIO processing wizard. One step per screen with a live preview;
+         the browser holds the stack and runs every step (js/process-wizard.js
+         and the AI pipelines), the host only plate solves and measures the
+         colour calibration. pwiz* in app.js drives it. -->
+    <div class="pwiz" x-show="pwiz.open" x-cloak
+         @keydown.escape.window="pwiz.open && !pwiz.busy && pwizClose()"
+         @resize.window="pwiz.open && pwizRender()">
+        <div class="pwiz-head">
+            <div class="pwiz-title">
+                <strong>✨ <span>Process</span></strong>
+                <span class="pwiz-file" x-text="pwiz.name" :title="pwiz.path"></span>
+            </div>
+            <div class="pwiz-steps">
+                <template x-for="(s, i) in pwizSteps()" :key="s.id">
+                    <button class="pwiz-chip"
+                            :class="{ 'is-current': i === pwiz.step, 'is-done': i <= pwiz.done && i !== pwiz.step }"
+                            :disabled="pwiz.busy || i > pwiz.done + 1"
+                            @click="pwizGo(i)">
+                        <span class="pwiz-chip-n" x-text="i + 1"></span>
+                        <span x-text="s.label"></span>
+                    </button>
+                </template>
+            </div>
+            <button class="btn btn-sm" @click="pwizClose()" :disabled="pwiz.busy"
+                    title="Close the wizard" aria-label="Close">✕</button>
+        </div>
+
+        <div class="pwiz-body">
+            <div class="pwiz-view">
+                <!-- Pinch or wheel to zoom, drag to pan when zoomed in,
+                     double tap for the whole image. -->
+                <canvas id="pwizCanvas" class="pwiz-canvas" :class="{ 'is-zoomed': pwiz.zoomed }"
+                        @pointerdown="pwizPointerDown($event)"
+                        @pointermove="pwizPointerMove($event)"
+                        @pointerup="pwizPointerUp($event)" @pointercancel="pwizPointerUp($event)"
+                        @wheel.prevent="pwizWheel($event)"></canvas>
+                <div class="pwiz-zoom">
+                    <button class="btn btn-sm" @click="pwizZoomFit()" :class="{ 'btn-active': !pwiz.zoomed }"
+                            title="Show the whole image (or double tap)">Fit</button>
+                    <button class="btn btn-sm" @click="pwizZoom100()"
+                            title="One image pixel per screen pixel">1:1</button>
+                    <span x-text="pwiz.zoomPct + '%'"></span>
+                </div>
+                <label class="pwiz-compare" x-show="!['crop', 'export'].includes(pwizStepId())">
+                    <input type="checkbox" x-model="pwiz.compare" @change="pwizRender()">
+                    <span>Compare</span>
+                </label>
+                <div class="pwiz-sides" x-show="pwiz.compare && !['crop', 'export'].includes(pwizStepId())">
+                    <span>Before</span><span>After</span>
+                </div>
+                <div class="pwiz-busy" x-show="pwiz.busy" x-cloak>
+                    <span x-text="pwiz.phase"></span>
+                    <div class="pwiz-bar" x-show="pwiz.progress != null && !onnx.dl.active">
+                        <div :style="'width:' + Math.round((pwiz.progress || 0) * 100) + '%'"></div>
+                    </div>
+                    <!-- A model that isn't on the host yet downloads first. -->
+                    <template x-if="onnx.dl.active">
+                        <div class="pwiz-col" style="width:100%">
+                            <span class="text-muted" x-text="onnx.dl.phase + ' ' + (onnx.dl.pct || 0) + '%'"></span>
+                            <div class="pwiz-bar"><div :style="'width:' + (onnx.dl.pct || 0) + '%'"></div></div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div class="pwiz-panel">
+                <!-- Crop -->
+                <section x-show="pwizStepId() === 'crop'">
+                    <h3>Crop</h3>
+                    <p class="hint">Drag the edges of the frame to crop, or drag inside it to move it. Polaris already suggests a crop that removes the stacking borders.</p>
+                    <div class="pwiz-readout" x-text="pwiz.crop.w + ' × ' + pwiz.crop.h + ' px'"></div>
+                    <div class="pwiz-row">
+                        <button class="btn btn-sm" @click="pwizCropAuto()" :disabled="pwiz.busy"
+                                title="Find the stacking borders again">Auto</button>
+                        <button class="btn btn-sm" @click="pwizCropReset()" :disabled="pwiz.busy"
+                                title="Keep the whole frame">Full frame</button>
+                    </div>
+                </section>
+
+                <!-- AI steps: Background, Sharpen, Stars, Denoise -->
+                <section x-show="pwizIsAi()">
+                    <h3 x-text="pwizStepInfo().title"></h3>
+                    <p class="hint" x-text="pwizStepInfo().text"></p>
+                    <label class="pwiz-field">
+                        <span>Model</span>
+                        <select class="input-sm" x-model="pwiz[pwizStepId()].model"
+                                @change="pwizModelChanged()" :disabled="pwiz.busy">
+                            <template x-for="c in pwizModelChoices(pwizStepId())" :key="c.key">
+                                <option :value="c.key" x-text="c.label"
+                                        :selected="c.key === pwiz[pwizStepId()].model"></option>
+                            </template>
+                        </select>
+                    </label>
+                    <p class="hint" x-show="!pwizModelChoices(pwizStepId()).length">No model is available for this step. Skip it, or install a model in Settings.</p>
+                    <button class="btn btn-primary pwiz-run" @click="pwizRunAi()"
+                            x-show="!pwiz[pwizStepId()].ran"
+                            :disabled="pwiz.busy || !pwiz[pwizStepId()].model">Run the model</button>
+                    <div x-show="pwiz[pwizStepId()].ran">
+                        <label class="pwiz-field" x-show="pwizStepId() !== 'stars'">
+                            <span x-text="pwizStepInfo().slider"></span>
+                            <span class="pwiz-range">
+                                <input type="range" min="0" max="1" step="0.01"
+                                       x-model.number="pwiz[pwizStepId()].amount" @input="pwizRender()">
+                                <span x-text="Math.round((pwiz[pwizStepId()].amount || 0) * 100) + '%'"></span>
+                            </span>
+                        </label>
+                        <label class="pwiz-field" x-show="pwizStepId() === 'stars'">
+                            <span>Stars kept</span>
+                            <span class="pwiz-range">
+                                <input type="range" min="0" max="1" step="0.01"
+                                       x-model.number="pwiz.stars.keep" @input="pwizRender()">
+                                <span x-text="Math.round(pwiz.stars.keep * 100) + '%'"></span>
+                            </span>
+                        </label>
+                        <p class="hint">The preview follows the slider; Next applies it to the full image.</p>
+                    </div>
+                </section>
+
+                <!-- Colour -->
+                <section x-show="pwizStepId() === 'colour'">
+                    <h3>Colour</h3>
+                    <template x-if="pwiz.ch !== 3">
+                        <p class="hint">This image is mono, so there isn't any colour to calibrate. Go on to the next step.</p>
+                    </template>
+                    <template x-if="pwiz.ch === 3">
+                        <div>
+                            <p class="hint">PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.</p>
+                            <label class="pwiz-field">
+                                <span>Method</span>
+                                <select class="input-sm" x-model="pwiz.colour.mode"
+                                        @change="pwizColourModeChanged()" :disabled="pwiz.busy">
+                                    <option value="pcc">Photometric (PCC)</option>
+                                    <option value="spcc">Spectrophotometric (SPCC)</option>
+                                    <option value="bg">Background only</option>
+                                    <option value="off">Off</option>
+                                </select>
+                            </label>
+                            <div x-show="['pcc', 'spcc'].includes(pwiz.colour.mode)">
+                                <template x-if="pwiz.colour.catalog && !pwiz.colour.catalog.available">
+                                    <div>
+                                        <p class="hint">The star catalogue (APASS, about 80 MB) isn't installed on the host yet.</p>
+                                        <button class="btn btn-sm" @click="pwizDownloadCatalog()" :disabled="pwiz.busy">Download the catalogue</button>
+                                    </div>
+                                </template>
+                                <button class="btn btn-primary pwiz-run" @click="pwizColourMeasure()"
+                                        x-show="!pwiz.colour.catalog || pwiz.colour.catalog.available"
+                                        :disabled="pwiz.busy"
+                                        x-text="pwiz.colour.solved ? $t('Measure the colour') : $t('Plate solve and measure')"></button>
+                                <p class="hint" x-show="!pwiz.colour.solved">The plate solve is written into the stack's FITS header, like the Solve button does.</p>
+                                <div class="pwiz-readout" x-show="pwiz.colour.gains">
+                                    <span x-text="pwiz.colour.gains ? 'R ' + pwiz.colour.gains[0].toFixed(3) + '  G ' + pwiz.colour.gains[1].toFixed(3) + '  B ' + pwiz.colour.gains[2].toFixed(3) : ''"></span>
+                                    <span class="text-muted" x-text="pwiz.colour.info"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </section>
+
+                <!-- Stretch -->
+                <section x-show="pwizStepId() === 'stretch'">
+                    <h3>Stretch</h3>
+                    <p class="hint">Brings the faint signal up from the linear data. Brightness sets where the sky lands; shadow clipping sets how dark the darkest sky gets.</p>
+                    <label class="pwiz-field">
+                        <span>Brightness</span>
+                        <span class="pwiz-range">
+                            <input type="range" min="0.05" max="0.45" step="0.01"
+                                   x-model.number="pwiz.stretch.targetBg" @input="pwizRender()">
+                            <span x-text="Math.round(pwiz.stretch.targetBg * 100) + '%'"></span>
+                        </span>
+                    </label>
+                    <label class="pwiz-field">
+                        <span>Shadow clipping</span>
+                        <span class="pwiz-range">
+                            <input type="range" min="0.5" max="5" step="0.1"
+                                   x-model.number="pwiz.stretch.shadows" @input="pwizRender()">
+                            <span x-text="pwiz.stretch.shadows.toFixed(1) + ' σ'"></span>
+                        </span>
+                    </label>
+                    <label class="pwiz-check" x-show="pwiz.ch === 3">
+                        <input type="checkbox" x-model="pwiz.stretch.linked" @change="pwizRender()">
+                        <span>Same curve for every channel (keeps the colour balance)</span>
+                    </label>
+                </section>
+
+                <!-- Adjust -->
+                <section x-show="pwizStepId() === 'adjust'">
+                    <h3>Adjust</h3>
+                    <p class="hint">The editor's main sliders, for the final look before the export.</p>
+                    <template x-for="a in pwizAdjustSliders()" :key="a.k">
+                        <label class="pwiz-field">
+                            <span x-text="a.label"></span>
+                            <span class="pwiz-range">
+                                <input type="range" :min="a.min" :max="a.max" :step="a.step"
+                                       x-model.number="pwiz.adjust[a.k]" @input="pwizRender()">
+                                <span x-text="pwizAdjustText(a)"></span>
+                            </span>
+                        </label>
+                    </template>
+                    <button class="btn btn-sm" @click="pwizAdjustReset()" :disabled="pwiz.busy">Reset</button>
+                </section>
+
+                <!-- Export -->
+                <section x-show="pwizStepId() === 'export'">
+                    <h3>Export</h3>
+                    <p class="hint">The TIFF keeps 16 bits per channel, for Lightroom or Photoshop. The JPEG is for sharing and printing.</p>
+                    <div class="pwiz-col">
+                        <button class="btn btn-primary" @click="pwizExport('host')" :disabled="pwiz.busy">Save next to the stack (TIFF and JPEG)</button>
+                        <button class="btn" @click="pwizExport('tif')" :disabled="pwiz.busy">Download the 16-bit TIFF</button>
+                        <button class="btn" @click="pwizExport('jpg')" :disabled="pwiz.busy">Download the JPEG</button>
+                        <button class="btn" x-show="pwizCanShare()" @click="pwizExport('share')" :disabled="pwiz.busy">Share the JPEG</button>
+                    </div>
+                    <template x-if="pwiz.saved.length">
+                        <div class="pwiz-saved">
+                            <span>Saved:</span>
+                            <template x-for="s in pwiz.saved" :key="s">
+                                <code x-text="s.split(/[\\/]/).pop()" :title="s"></code>
+                            </template>
+                        </div>
+                    </template>
+                </section>
+
+                <div class="pwiz-error" x-show="pwiz.error" x-text="pwiz.error"></div>
+
+                <div class="pwiz-nav">
+                    <button class="btn" @click="pwizBack()" :disabled="pwiz.busy || pwiz.step === 0">Back</button>
+                    <span style="flex:1"></span>
+                    <button class="btn" x-show="pwizIsAi()" @click="pwizSkip()" :disabled="pwiz.busy"
+                            title="Leave the image as it is and go to the next step">Skip</button>
+                    <button class="btn btn-primary" x-show="pwizStepId() !== 'export'" @click="pwizNext()"
+                            :disabled="pwiz.busy">Next</button>
+                    <button class="btn btn-primary" x-show="pwizStepId() === 'export'" @click="pwizClose()"
+                            :disabled="pwiz.busy">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="graxpert-compare-backdrop" x-show="graxpertCompare.open"
          x-cloak
          @click.self="graxpertCloseCompare()"
@@ -26610,6 +26847,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
     <!-- Browser-side Richardson-Lucy FFT engine. Must load before app.js
          so _runBrowserRl can find window.RlBrowserDecon. -->
     <script src="/js/rl-decon.js?v=20260630-browserrl"></script>
+    <script src="/js/process-wizard.js?v=20261128-pwiz"></script>
                     <!-- The LIVE / PREVIEW / AUTORUN histogram panel, defined ONCE.
                          The three copies this replaces were identical apart from the
                          canvas id and one class, and drifted apart by hand. Each
@@ -26671,7 +26909,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261128-fixes"></script>
+    <script src="/js/app.js?v=20261128-pwiz"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
     <script src="/js/tour.js?v=20261128-onebar"></script>
