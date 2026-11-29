@@ -102,6 +102,15 @@ public static class FITSReader {
         return ReadHeaders(stream);
     }
 
+    /// <summary>
+    /// The metadata (target, telescope, exposure, camera...) that
+    /// <see cref="Read(Stream)"/> attaches to an image, built from a header
+    /// block alone. Lets a writer carry a source's metadata over to a new
+    /// file without decoding the source's pixels.
+    /// </summary>
+    public static ImageMetaData MetaDataFromHeaders(Dictionary<string, FITSHeaderCard> headers)
+        => ExtractMetaData(headers);
+
     private static Dictionary<string, FITSHeaderCard> ReadHeaders(Stream stream) {
         var headers = new Dictionary<string, FITSHeaderCard>(StringComparer.OrdinalIgnoreCase);
         var block = new byte[BLOCK_SIZE];

@@ -4785,7 +4785,7 @@
   "When all frames are done": true,
   "When enabled, the FILES-tab GraXpert modal opens": true,
   "When enabled, the FILES-tab GraXpert modal opens with": true,
-  "When happy, hit Export inside the modal: JPEG / PNG / 16-bit TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.": true,
+  "When happy, hit Export inside the modal: JPEG / PNG / TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.": true,
   "When I press Start": true,
   "When it finishes you'll see the original vs the starless result": true,
   "When ON, every log entry is also written to {LocalAppData}/NINA.Polaris/logs/ as JSONL. Files older than 7 days are cleaned up automatically.": true,

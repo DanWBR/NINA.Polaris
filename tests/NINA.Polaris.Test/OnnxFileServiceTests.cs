@@ -104,6 +104,38 @@ public class OnnxFileServiceTests {
     }
 
     [Test]
+    public async Task SaveSiblingAsync_KeepsThePlateSolveAndMetadata() {
+        // A solved master went through BGE: the result must still be solved,
+        // or the colour calibration after it has nothing to work with.
+        var src = WriteSolvedFits(8, 6);
+        var svc = new OnnxFileService(NullLogger<OnnxFileService>.Instance);
+        var outPath = await svc.SaveSiblingAsync(src, "_bge", new byte[8 * 6 * 2], 8, 6, 1);
+
+        Assert.That(outPath, Is.Not.Null);
+        BaseImageData back;
+        using (var fs = File.OpenRead(outPath!)) back = FITSReader.Read(fs);
+        Assert.That(back.Properties.Wcs, Is.Not.Null);
+        Assert.That(back.Properties.Wcs!.RaDeg, Is.EqualTo(83.82).Within(1e-6));
+        Assert.That(back.Properties.Wcs.DecDeg, Is.EqualTo(-5.39).Within(1e-6));
+        Assert.That(back.MetaData.Target.Name, Is.EqualTo("M42"));
+        Assert.That(back.MetaData.Telescope.FocalLength, Is.EqualTo(400).Within(1e-9));
+    }
+
+    [Test]
+    public async Task SaveSiblingAsync_NewSize_DropsThePlateSolve() {
+        // An upscale changes the pixel grid, so the source's WCS no longer
+        // describes the result; the metadata still applies.
+        var src = WriteSolvedFits(4, 4);
+        var svc = new OnnxFileService(NullLogger<OnnxFileService>.Instance);
+        var outPath = await svc.SaveSiblingAsync(src, "_upscale", new byte[8 * 8 * 2], 8, 8, 1);
+
+        BaseImageData back;
+        using (var fs = File.OpenRead(outPath!)) back = FITSReader.Read(fs);
+        Assert.That(back.Properties.Wcs, Is.Null);
+        Assert.That(back.MetaData.Target.Name, Is.EqualTo("M42"));
+    }
+
+    [Test]
     public async Task SaveSiblingAsync_DimensionMismatch_ReturnsNull() {
         var src = WriteFakeFits(4, 4, _ => (ushort)0);
         var svc = new OnnxFileService(NullLogger<OnnxFileService>.Instance);
@@ -210,6 +242,25 @@ public class OnnxFileServiceTests {
         };
         var img = new BaseImageData(data, props);
         var path = Path.Combine(_tempDir, "src_" + Guid.NewGuid().ToString("N") + ".fits");
+        FITSWriter.Write(img, path);
+        return path;
+    }
+
+    /// <summary>A mono FITS with a plate solve, a target name and a focal
+    /// length in its header.</summary>
+    private string WriteSolvedFits(int width, int height) {
+        var props = new ImageProperties {
+            Width = width, Height = height,
+            BitDepth = 16, IsBayered = false,
+            BayerPattern = NINA.Core.Enum.BayerPatternEnum.None,
+            Channels = 1,
+            Wcs = WcsHeaders.FromSolveResult(83.82, -5.39, 1.5, 12, width, height),
+        };
+        var meta = new ImageMetaData();
+        meta.Target.Name = "M42";
+        meta.Telescope.FocalLength = 400;
+        var img = new BaseImageData(new ushort[width * height], props, meta);
+        var path = Path.Combine(_tempDir, "solved_" + Guid.NewGuid().ToString("N") + ".fits");
         FITSWriter.Write(img, path);
         return path;
     }

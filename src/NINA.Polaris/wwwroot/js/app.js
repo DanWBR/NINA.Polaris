@@ -100,6 +100,178 @@ const TONIGHT_PAGE = 30;
 // Offline world map state (outline rings, canvas, pointers); see mapPickOpen.
 const WM = { land: null, lakes: null, cities: [], citiesBox: null, handlers: [] };
 
+// STUDIO tool bar. Every tool the explorer offers, in one list, so the single
+// bar and the More tools menu are drawn from the same definitions.
+//   essential: always on the bar, in this order.
+//   group:     the More tools column a non-essential tool sits in.
+//   offered:   false hides the tool everywhere (an AI model that isn't offered).
+//   enabled:   false greys it out; the title says what it needs.
+// Every function receives the Alpine component. Labels and titles are the
+// English catalog keys, so the i18n observer translates them as rendered.
+const STUDIO_TOOL_GROUPS = ['File', 'Selection', 'Processing', 'Colour and cleanup', 'AI'];
+// The bar's 4 extra slots before the operator has used anything.
+const STUDIO_DEFAULT_SLOTS = ['bge', 'denoise', 'starless', 'crop'];
+const STUDIO_SLOT_COUNT = 4;
+const STUDIO_USAGE_KEY = 'polaris-studio-tool-usage';
+const _sel = (a) => a.files.selectedPaths.length;
+const _oneFile = (a) => _sel(a) === 1 && a.filesSelectedDir() == null;
+const _twoFiles = (a) => _sel(a) === 2 && !a.filesSelectionHasDir();
+const STUDIO_TOOLS = [
+    // ── Essentials ──
+    { id: 'root', essential: true, primary: true, label: 'Studio root', icon: '⭐',
+      title: (a) => a.filesSelectedDir() ? 'Set the selected folder as the Studio scan root' : 'Set the current folder as the Studio scan root',
+      run: (a) => a.filesSetStudioRoot() },
+    { id: 'upload', essential: true, label: 'Upload', icon: '⬆',
+      title: 'Upload files from your device',
+      run: (a) => a.$refs.filesUploadInput?.click() },
+    { id: 'download', essential: true, label: 'Download', icon: '⬇',
+      title: 'Download selected (single file or ZIP for multiple)',
+      enabled: (a) => _sel(a) > 0, run: (a) => a.filesDownload() },
+    { id: 'view', essential: true, label: 'View', icon: '👁️',
+      title: 'View: open the selected image in the viewer (or double-click the row)',
+      enabled: (a) => _sel(a) === 1 && !a.filesSelectedDir(), run: (a) => a.filesViewSelected() },
+    { id: 'edit', essential: true, label: 'Edit', icon: '🎨', tour: 'studio-editor',
+      title: 'Open this file in the Lightroom-style editor',
+      enabled: _oneFile, run: (a) => a.filesOpenInEditor() },
+    { id: 'process', essential: true, label: 'Process', icon: '✨',
+      title: 'Process this stack step by step, with a live preview: crop, background, colour, sharpen, stars, denoise, stretch, final adjustments and export',
+      enabled: (a) => _oneFile(a) && /\.(fits?|fts)$/i.test(a.files.selectedPaths[0] || ''),
+      run: (a) => a.pwizOpen(a.files.selectedPaths[0]) },
+    { id: 'solve', essential: true, label: 'Solve',
+      icon: (a) => a.filesSolveBusy ? '⏳' : '🎯',
+      title: (a) => a.filesSolveBusy ? 'Plate solve in progress...' : 'Plate solve: identify RA/Dec/rotation from this FITS',
+      enabled: (a) => _oneFile(a) && !a.filesSolveBusy,
+      run: (a) => a.filesOpenSolveModal(a.files.selectedPaths[0]) },
+    { id: 'delete', essential: true, danger: true, label: 'Delete', icon: '🗑',
+      title: 'Delete selected (asks for confirmation)',
+      enabled: (a) => _sel(a) > 0, run: (a) => a.filesDelete() },
+
+    // ── File ──
+    { id: 'mkdir', group: 'File', label: 'New folder', icon: '+',
+      title: 'New folder', run: (a) => a.filesMkdir() },
+    { id: 'share', group: 'File', label: 'Share', icon: '↪',
+      title: 'Share the selected file. A FITS is shared as the rendered image, so it opens anywhere.',
+      enabled: (a) => a.filesCanShare(), run: (a) => a.filesShareSelected() },
+    { id: 'cloud', group: 'File', label: 'Send to cloud', icon: '☁',
+      title: 'Upload the selected folder to the storage target. The local copy stays.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.filesSendToCloud() },
+    { id: 'copy', group: 'File', label: 'Copy', icon: '📋',
+      title: 'Copy selected to clipboard', enabled: (a) => _sel(a) > 0, run: (a) => a.filesCopy() },
+    { id: 'cut', group: 'File', label: 'Cut', icon: '✂',
+      title: 'Cut selected to clipboard', enabled: (a) => _sel(a) > 0, run: (a) => a.filesCut() },
+    { id: 'paste', group: 'File', label: 'Paste', icon: '📥',
+      title: 'Paste clipboard contents into the current folder',
+      enabled: (a) => !!a.files.clipboard, run: (a) => a.filesPaste() },
+    { id: 'rename', group: 'File', label: 'Rename', icon: '✏',
+      title: 'Rename selected file or folder', enabled: (a) => _sel(a) === 1, run: (a) => a.filesRename() },
+    { id: 'batch', group: 'File', label: 'Batch rename', icon: '🏷',
+      title: 'Batch rename selected files from FITS header fields',
+      enabled: (a) => _sel(a) >= 1, run: (a) => a.batchRenameOpen() },
+
+    // ── Selection ──
+    { id: 'selectall', group: 'Selection', label: 'Select all', icon: '☑️',
+      title: 'Select all files in this folder (folders excluded)',
+      enabled: (a) => a.files.entries.some(e => !e.isDirectory), run: (a) => a.filesSelectAllFiles() },
+    { id: 'invert', group: 'Selection', label: 'Invert', icon: '🔀',
+      title: "Invert selection: select the files that aren't selected, deselect the rest",
+      enabled: (a) => a.files.entries.some(e => !e.isDirectory), run: (a) => a.filesInvertSelection() },
+    { id: 'compare', group: 'Selection', label: 'Compare', icon: '↔',
+      title: 'Compare the two selected files in a before/after viewer',
+      enabled: _twoFiles, run: (a) => a.filesCompareSelected() },
+
+    // ── Processing ──
+    { id: 'blend', group: 'Processing', label: 'Blend', icon: '🎚️',
+      title: 'Image Blend: recombine two images (e.g. starless + stars) with independent stretch + Screen blend',
+      enabled: _twoFiles, run: (a) => a.blendOpenForSelection() },
+    { id: 'crop', group: 'Processing', label: 'Crop', icon: '⌗',
+      title: 'Crop a rectangle from this image (saves as _crop.fits)',
+      enabled: _oneFile, run: (a) => a.cropOpenForFile(a.files.selectedPaths[0]) },
+    { id: 'analyze', group: 'Processing', label: 'Analyze', icon: '🔬',
+      title: 'Analyze tilt & aberrations in this image',
+      enabled: _oneFile, run: (a) => a.analyzeOpenForFile(a.files.selectedPaths[0]) },
+    { id: 'wavelets', group: 'Processing', label: 'Wavelets',
+      icon: (a) => a.wave.busy ? '⏳' : '〰️',
+      title: 'Wavelet layers: sharpen or soften each detail scale on its own, with a live preview. The planetary sharpening tool.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.waveOpenModal(a.files.selectedPaths[0]) },
+    { id: 'tolive', group: 'Processing', label: 'To LIVE',
+      icon: (a) => a.filesToLiveBusy ? '⏳' : '📡',
+      title: 'Load this FITS into the LIVE panel through the same path a camera frame takes, so the stretch sliders and the histogram can be tried on a known file.',
+      offered: (a) => !!a.debugTools,
+      enabled: (a) => _sel(a) === 1 && !a.filesToLiveBusy, run: (a) => a.filesLoadIntoLive(a.files.selectedPaths[0]) },
+
+    // ── Colour and cleanup ──
+    { id: 'starfix', group: 'Colour and cleanup', label: 'Star fix',
+      icon: (a) => a.starColor.busy ? '⏳' : '🔘',
+      title: 'Star colour repair (SVBony debayer fringe). Select one OSC frame; run before BGE.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.starColorOpenModal(a.files.selectedPaths[0]) },
+    { id: 'violet', group: 'Colour and cleanup', label: 'Violet halo',
+      icon: (a) => a.violetHalo.busy ? '⏳' : '🟣',
+      title: 'Violet halo: removes the out-of-focus violet skirt an ED doublet leaves around bright stars. Select one OSC frame.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.violetHaloOpenModal(a.files.selectedPaths[0]) },
+    { id: 'dust', group: 'Colour and cleanup', label: 'Dust motes',
+      icon: (a) => a.dust.busy ? '⏳' : '🟤',
+      title: 'Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.dustOpenModal(a.files.selectedPaths[0]) },
+    { id: 'pcc', group: 'Colour and cleanup', label: 'PCC',
+      icon: (a) => a.pcc.busy ? '⏳' : '🎨',
+      title: 'Photometric Color Calibration (PCC): white-balance a plate-solved RGB master from APASS star colours.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.pccOpenModal(a.files.selectedPaths[0]) },
+    { id: 'spcc', group: 'Colour and cleanup', label: 'SPCC',
+      icon: (a) => a.spcc.busy ? '⏳' : '🌈',
+      title: 'SpectroPhotometric Color Calibration (SPCC): integrate star spectra through your sensor + filter response.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.spccOpenModal(a.files.selectedPaths[0]) },
+
+    // ── AI ──
+    { id: 'starless', group: 'AI', label: 'Starless', tour: 'studio-starremoval',
+      icon: (a) => a.starRemoval.busy ? '⏳' : '🌠',
+      title: 'Remove stars (StarNet++): writes _starless + _stars, then shows original vs starless',
+      offered: (a) => a.onnxStarnetAvailable(),
+      enabled: (a) => _oneFile(a) && !a.starRemoval.busy, run: (a) => a.starRemovalRunForSelection() },
+    { id: 'bge', group: 'AI', label: 'BGE', icon: '🌃', tour: 'studio-bge',
+      title: 'AI Background Extraction: remove gradients (GraXpert or Polaris model, in-browser or CLI)',
+      offered: (a) => !!a.graxpert.status?.available || a.onnxToolOffered('background-extraction'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('background-extraction') },
+    { id: 'detail', group: 'AI', label: 'Detail', icon: '🌌', tour: 'studio-decon',
+      title: 'Image Sharpen / Detail: deconvolution & detail enhancement (GraXpert/Polaris model or classical measured-PSF Richardson-Lucy)',
+      offered: (a) => a.deconAvailable(),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('deconvolution') },
+    { id: 'denoise', group: 'AI', label: 'Denoise', icon: '🫧', tour: 'studio-denoise',
+      title: 'AI Denoise: reduce noise (GraXpert or Polaris model)',
+      offered: (a) => !!a.graxpert.status?.supportsDenoising || a.onnxToolOffered('denoising'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('denoising') },
+    { id: 'halo', group: 'AI', label: 'Halo', icon: '✨', tour: 'studio-halo',
+      title: 'Halo removal: remove reflection halos around bright stars (Polaris AI)',
+      offered: (a) => a.onnxToolOffered('halo-removal'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('halo-removal') },
+    { id: 'upscale', group: 'AI', label: 'Upscale', icon: '📈', tour: 'studio-upscale',
+      title: 'Upscale: AI super-resolution (2× / 4×, Polaris AI)',
+      offered: (a) => a.onnxToolOffered('upscaling'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('upscaling') },
+];
+const STUDIO_TOOL_BY_ID = Object.fromEntries(STUDIO_TOOLS.map(t => [t.id, t]));
+
+// STUDIO processing wizard (pwiz*): the steps, in order. ai: the step runs a
+// model once and its slider blends the model's output with the step input.
+const PWIZ_STEPS = [
+    { id: 'crop',    label: 'Crop' },
+    { id: 'bge',     label: 'Background', ai: true },
+    { id: 'colour',  label: 'Colour' },
+    { id: 'decon',   label: 'Sharpen', ai: true },
+    { id: 'stars',   label: 'Stars', ai: true },
+    { id: 'denoise', label: 'Denoise', ai: true },
+    { id: 'stretch', label: 'Stretch' },
+    { id: 'adjust',  label: 'Adjust' },
+    { id: 'export',  label: 'Export' },
+];
+const PWIZ_IDX = Object.fromEntries(PWIZ_STEPS.map((s, i) => [s.id, i]));
+// The wizard's pixel buffers live here, outside the Alpine component, so
+// they never get wrapped in reactive proxies (a 24 MP RGB stack is 144 MB).
+//   snaps[i]: full-resolution input of step i (snaps[0] is the stack);
+//   ai[id]:   a model's full-resolution output for the input it ran on;
+//   pin/pout: preview proxies of the step input and of the model output.
+const PW = { snaps: [], ai: {}, params: {}, pin: null, pout: null, stf: null, drag: null, renderQueued: false,
+             view: { z: 1, cx: 0.5, cy: 0.5 }, viewDims: '', ptrs: new Map(), lastTap: null, gen: 0, rcache: null };
+
 function ninaApp() {
     return {
         tab: 'home',
@@ -3000,7 +3172,30 @@ function ninaApp() {
             clipboard: null,
             loading: false,
             error: '',
-            preview: { open: false, path: '', name: '', kind: '', textContent: null }
+            preview: { open: false, path: '', name: '', kind: '', textContent: null },
+            // Tool ids in bar order: the first offered STUDIO_SLOT_COUNT of
+            // them fill the bar's extra slots (see _studioRankTools).
+            toolRank: [],
+            toolsMenuOpen: false
+        },
+        // STUDIO processing wizard. The pixels live in PW (module scope); this
+        // holds only what the UI binds to.
+        pwiz: {
+            open: false, path: '', name: '',
+            step: 0, done: -1,          // current step; last committed step
+            w: 0, h: 0, ch: 0,
+            busy: false, phase: '', progress: null, error: '',
+            compare: true, split: 0.5, zoomPct: 100, zoomed: false,
+            crop: { x: 0, y: 0, w: 0, h: 0 },
+            bge: { model: '', amount: 1, ran: '' },
+            colour: { mode: 'pcc', gains: null, measured: '', info: '', catalog: null, solved: false },
+            decon: { model: '', amount: 0.5, ran: '', fwhm: null },
+            stars: { model: 'starrem2k13', keep: 0.35, ran: '' },
+            denoise: { model: '', amount: 0.6, ran: '' },
+            stretch: { targetBg: 0.2, shadows: 2.8, linked: true },
+            adjust: { exposure: 0, contrast: 0, highlights: 0, shadows: 0,
+                      black: 0, white: 1, vibrance: 0, saturation: 0 },
+            saved: [],
         },
         // Reusable host-side Save/Open file dialog. Browses the HOST filesystem
         // via /api/files/* so it works on every client (phone/Firefox/http) and
@@ -7707,7 +7902,7 @@ function ninaApp() {
                         docLink: 'editor.md',
                         body: [
                             'Single-select the master and click the Edit icon in the browser toolbar. The Lightroom-style editor opens as a fullscreen modal over the Studio tab: tone curves, stretch (autostretch or manual), saturation, sharpening, vignette. Every adjustment is non-destructive; the sidecar stores the recipe, the master is never overwritten.',
-                            'When happy, hit Export inside the modal: JPEG / PNG / 16-bit TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.'
+                            'When happy, hit Export inside the modal: JPEG / PNG / TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.'
                         ],
                         tip: 'ESC closes the editor. Reopen the same master later and the sliders restore exactly where you left them.'
                     }
@@ -17307,6 +17502,915 @@ function ninaApp() {
             return this.scripts.list || [];
         },
 
+        // ─── STUDIO tool bar: essentials + most used + More tools ──────────
+        // One bar. The essentials sit there always; after them come the
+        // STUDIO_SLOT_COUNT tools this device has used most; everything else,
+        // the Siril scripts included, is in the More tools menu, grouped.
+
+        // A Siril script as a tool, so the menu and the slots treat it like
+        // any other entry.
+        _studioScriptTool(s) {
+            return {
+                id: 'script:' + s.path, group: 'Siril scripts', label: s.displayName,
+                icon: s.icon || '📜', script: true,
+                title: (a) => a.scriptTitle(s),
+                enabled: (a) => !a.scripts.busy && a.scriptApplies(s),
+                run: (a) => a.runStudioScript(s.path)
+            };
+        },
+        _studioTool(id) {
+            if (STUDIO_TOOL_BY_ID[id]) return STUDIO_TOOL_BY_ID[id];
+            if (typeof id === 'string' && id.startsWith('script:')) {
+                const s = this.studioScripts().find(x => 'script:' + x.path === id);
+                return s ? this._studioScriptTool(s) : null;
+            }
+            return null;
+        },
+        studioToolOffered(t) { return !t.offered || !!t.offered(this); },
+        studioToolEnabled(t) { return !t.enabled || !!t.enabled(this); },
+        studioToolIcon(t) { return typeof t.icon === 'function' ? t.icon(this) : t.icon; },
+        studioToolTitle(t) {
+            const v = typeof t.title === 'function' ? t.title(this) : t.title;
+            return v || t.label;
+        },
+        studioEssentialTools() { return STUDIO_TOOLS.filter(t => t.essential); },
+        studioSlotTools() {
+            const out = [];
+            for (const id of this.files.toolRank) {
+                const t = this._studioTool(id);
+                if (t && this.studioToolOffered(t)) out.push(t);
+                if (out.length >= STUDIO_SLOT_COUNT) break;
+            }
+            return out;
+        },
+        // The More tools menu: every non-essential tool, grouped, in a fixed
+        // order. Tools already in a slot stay listed, so the menu never changes
+        // with how the device has been used.
+        studioToolGroups() {
+            const groups = STUDIO_TOOL_GROUPS.map(name => ({
+                name,
+                tools: STUDIO_TOOLS.filter(t => t.group === name && this.studioToolOffered(t))
+            }));
+            const scripts = this.studioScripts().map(s => this._studioScriptTool(s));
+            if (scripts.length) groups.push({ name: 'Siril scripts', tools: scripts });
+            return groups.filter(g => g.tools.length);
+        },
+        studioRunTool(t, fromMenu = false) {
+            if (!t || !this.studioToolEnabled(t)) return;
+            this.files.toolsMenuOpen = false;
+            this._studioCountUse(t.id);
+            t.run(this);
+            // Re-rank only after a pick from the menu. A click on a bar button
+            // never re-ranks, so the button can't move from under the pointer.
+            if (fromMenu) this._studioRankTools();
+        },
+        studioToggleToolsMenu() {
+            this.files.toolsMenuOpen = !this.files.toolsMenuOpen;
+        },
+        // Clicks inside the guided tour don't close the menu: the tour opens it
+        // to point at a tool in it, and its Next button is outside the menu.
+        studioToolsMenuOutside(ev) {
+            if (ev?.target?.closest?.('.tour-overlay, .tour-tip')) return;
+            this.files.toolsMenuOpen = false;
+        },
+        _studioUsage() {
+            try { return JSON.parse(localStorage.getItem(STUDIO_USAGE_KEY) || '{}') || {}; }
+            catch { return {}; }
+        },
+        _studioCountUse(id) {
+            const u = this._studioUsage();
+            u[id] = (u[id] || 0) + 1;
+            try { localStorage.setItem(STUDIO_USAGE_KEY, JSON.stringify(u)); } catch { /* private mode */ }
+        },
+        // Order the non-essential tools for the slots: most used first, then
+        // the default slots, then the rest in menu order. When a new tool
+        // enters the top, it takes the slot of the one that left, and the
+        // others keep their places.
+        _studioRankTools() {
+            const usage = this._studioUsage();
+            const base = [
+                ...STUDIO_DEFAULT_SLOTS,
+                ...STUDIO_TOOLS.filter(t => !t.essential && !STUDIO_DEFAULT_SLOTS.includes(t.id)).map(t => t.id),
+                ...Object.keys(usage).filter(id => id.startsWith('script:'))
+            ];
+            const order = new Map(base.map((id, i) => [id, i]));
+            const ranked = base
+                .filter(id => !STUDIO_TOOL_BY_ID[id]?.essential)
+                .sort((x, y) => (usage[y] || 0) - (usage[x] || 0) || order.get(x) - order.get(y));
+            const top = ranked.slice(0, STUDIO_SLOT_COUNT);
+            const prev = (this.files.toolRank || []).slice(0, STUDIO_SLOT_COUNT);
+            const kept = prev.map(id => top.includes(id) ? id : null);
+            const incoming = top.filter(id => !kept.includes(id));
+            const slots = kept.map(id => id ?? incoming.shift() ?? null).filter(Boolean);
+            slots.push(...incoming);
+            this.files.toolRank = [...slots, ...ranked.filter(id => !slots.includes(id))];
+        },
+
+        // ─── STUDIO processing wizard ───────────────────────────────────
+        // One screen per step with a live preview. The browser holds the
+        // stack (PW.snaps) and runs every step itself through PolarisProcess
+        // and the AI pipelines; the host only plate solves and measures the
+        // colour calibration. Next applies the step at full resolution, and
+        // the snapshot of each step's input lets Back return to it.
+
+        pwizSteps() { return PWIZ_STEPS; },
+        pwizStepId() { return PWIZ_STEPS[this.pwiz.step]?.id || ''; },
+        pwizIsAi() { return !!PWIZ_STEPS[this.pwiz.step]?.ai; },
+        _pwizProxyDim() { return (window.innerWidth || 1200) < 900 ? 1200 : 1600; },
+
+        async pwizOpen(path) {
+            if (!path) return;
+            if (typeof PolarisProcess === 'undefined') {
+                this.toast(this._t('The processing engine is not loaded'), 'error');
+                return;
+            }
+            const p = this.pwiz;
+            if (p.busy) return;
+            PW.snaps = []; PW.ai = {}; PW.params = {};
+            PW.pin = PW.pout = PW.stf = PW.rcache = null; PW.ptrs.clear(); PW.drag = null; PW.viewDims = '';
+            Object.assign(p, {
+                open: true, path, name: path.split(/[\\/]/).pop() || path,
+                step: 0, done: -1, error: '', saved: [], compare: true, split: 0.5,
+                crop: { x: 0, y: 0, w: 0, h: 0 },
+            });
+            for (const k of ['bge', 'decon', 'stars', 'denoise']) p[k].ran = '';
+            Object.assign(p.colour, { gains: null, measured: '', info: '', solved: false });
+            p.decon.fwhm = null;
+            const ok = await this._pwizBusy(this._t('Reading the stack'), async () => {
+                if (!this.onnx?.manifest && this.loadOnnxManifest) await this.loadOnnxManifest();
+                if (!(this.onnx?.catalog || []).length && this.loadOnnxCatalog) await this.loadOnnxCatalog();
+                const src = await this._onnxFetchSourcePixels(path);
+                if (!src || !src.width) throw new Error(this._t('Could not read {name}', { name: p.name }));
+                PW.snaps[0] = { px: src.pixels, w: src.width, h: src.height, ch: src.channels === 3 ? 3 : 1 };
+            });
+            if (!ok) return;
+            // Suggest the crop from the stacking borders right away.
+            const r = PolarisProcess.autoCropRect(PW.snaps[0], 0, 4);
+            p.crop = { x: r.x, y: r.y, w: r.w, h: r.h };
+            this._pwizDefaultModels();
+            this._pwizColourCheck();
+            this._pwizEnter();
+        },
+
+        pwizClose() {
+            if (this.pwiz.busy) return;
+            this.pwiz.open = false;
+            PW.snaps = []; PW.ai = {}; PW.params = {};
+            PW.pin = PW.pout = PW.stf = PW.rcache = null; PW.ptrs.clear(); PW.drag = null; PW.viewDims = '';
+        },
+
+        // Run fn with the wizard marked busy; an error lands in pwiz.error.
+        async _pwizBusy(phase, fn) {
+            const p = this.pwiz;
+            p.busy = true; p.phase = phase; p.progress = null; p.error = '';
+            // Let the busy state paint before a long synchronous loop starts.
+            await new Promise(r => setTimeout(r, 30));
+            try {
+                await fn();
+                return true;
+            } catch (e) {
+                p.error = (e && e.body && (() => { try { return JSON.parse(e.body).error; } catch { return null; } })())
+                    || (e && e.message) || String(e);
+                return false;
+            } finally {
+                p.busy = false; p.phase = ''; p.progress = null;
+            }
+        },
+
+        // ── models ──
+        // The fp16 variants only (half the download, same result in
+        // practice); the full list is the fallback when a family has none.
+        pwizModelChoices(kind) {
+            const fp16 = (list) => {
+                const f = list.filter(c => /-fp16$/.test(c.version || ''));
+                return f.length ? f : list;
+            };
+            if (kind === 'bge' || kind === 'denoise') {
+                return fp16(this.modelChoices(kind)).map(c => ({
+                    key: kind + '::' + c.version, family: kind, version: c.version,
+                    label: c.label, installed: c.installed }));
+            }
+            if (kind === 'decon') {
+                return fp16(this.deconModelChoices().filter(c => c.family !== 'rl')).map(c => ({
+                    key: c.key, family: c.family, version: c.version, target: c.target,
+                    label: c.label, installed: c.installed }));
+            }
+            if (kind === 'stars') {
+                return this.starRemovalModels().map(m => ({ key: m.value, label: m.label, installed: true }));
+            }
+            return [];
+        },
+        _pwizDefaultModels() {
+            for (const k of ['bge', 'decon', 'stars', 'denoise']) {
+                const list = this.pwizModelChoices(k);
+                if (!list.some(c => c.key === this.pwiz[k].model)) {
+                    const pick = list.find(c => c.installed) || list[0];
+                    this.pwiz[k].model = pick ? pick.key : '';
+                }
+            }
+        },
+
+        // ── step entry and preview ──
+        _pwizEnter() {
+            const p = this.pwiz, id = this.pwizStepId();
+            const input = PW.snaps[p.step];
+            if (!input) return;
+            p.w = input.w; p.h = input.h; p.ch = input.ch;
+            PW.pin = PolarisProcess.toProxy(input, this._pwizProxyDim());
+            PW.gen++; PW.rcache = null;
+            // The zoom stays from step to step, so the same stars can be
+            // compared; a new size (after the crop) starts from the whole
+            // image again.
+            const dims = input.w + 'x' + input.h;
+            if (PW.viewDims !== dims) { PW.view = { z: 1, cx: 0.5, cy: 0.5 }; PW.viewDims = dims; }
+            // Linear steps are shown through a screen stretch taken from the
+            // step's input, the same one for before and after. Before the
+            // colour step it is unlinked, so the preview isn't green; from
+            // the colour step on it is linked, so the preview shows the real
+            // colour balance.
+            PW.stf = p.step <= PWIZ_IDX.stretch
+                ? PolarisProcess.stretchParams(PW.pin, { targetBg: 0.25, linked: p.step >= PWIZ_IDX.colour })
+                : null;
+            PW.pout = null;
+            if (PWIZ_STEPS[p.step].ai) {
+                const c = PW.ai[id];
+                if (c && c.input === input && c.key === p[id].model) PW.pout = c.pout;
+                else p[id].ran = '';
+            }
+            this.pwizRender();
+        },
+
+        _pwizBlendT(id) {
+            const p = this.pwiz;
+            if (id === 'stars') return 1 - p.stars.keep;
+            return p[id] ? Number(p[id].amount) || 0 : 0;
+        },
+
+        // Parameters computed on the step's input, cached on that input so
+        // the preview and the full-resolution apply use the same numbers.
+        _pwizParams(id, input, make) {
+            const key = JSON.stringify(id === 'colour'
+                ? [this.pwiz.colour.mode, this.pwiz.colour.gains]
+                : id === 'stretch' ? this.pwiz.stretch : null);
+            const c = PW.params[id];
+            if (c && c.input === input && c.key === key) return c.prm;
+            const proxy = input === PW.snaps[this.pwiz.step] && PW.pin
+                ? PW.pin : PolarisProcess.toProxy(input, this._pwizProxyDim());
+            const prm = make(proxy);
+            PW.params[id] = { input, key, prm };
+            return prm;
+        },
+        _pwizColourParams(input) {
+            const c = this.pwiz.colour;
+            if (input.ch !== 3 || c.mode === 'off') return null;
+            if ((c.mode === 'pcc' || c.mode === 'spcc') && !c.gains) return null;
+            const gains = c.mode === 'bg' ? null : c.gains;
+            return this._pwizParams('colour', input, (px) => PolarisProcess.colourParams(px, gains));
+        },
+        _pwizStretchParams(input) {
+            const s = this.pwiz.stretch;
+            // The median and MAD depend only on the input: computed once, so a
+            // slider move only redoes the curve. They come from the full
+            // image (sampled), because the preview's averaging hides part of
+            // the noise and would put the black point too high.
+            const stats = this._pwizParams('stretchStats', input, () => PolarisProcess.channelStats(input));
+            return this._pwizParams('stretch', input, (px) => PolarisProcess.stretchParams(px, {
+                targetBg: Number(s.targetBg), shadowsSigma: Number(s.shadows), linked: !!s.linked, stats }));
+        },
+
+        // The step's result on `base`, which is the preview proxy, or a
+        // full-resolution region when the view is zoomed in; `ai` is the
+        // model's output over the same pixels.
+        _pwizAfterOf(base, ai) {
+            const P = PolarisProcess, p = this.pwiz, id = this.pwizStepId();
+            const input = PW.snaps[p.step];
+            const tmp = () => ({ px: new Float32Array(base.px.length), w: base.w, h: base.h, ch: base.ch });
+            switch (id) {
+                case 'bge': case 'decon': case 'stars': case 'denoise':
+                    return ai ? P.lerp(base, ai, this._pwizBlendT(id), tmp()) : base;
+                case 'colour': {
+                    const prm = this._pwizColourParams(input);
+                    return prm ? P.mapPixels(base, tmp(), P.colourKernel(prm)) : base;
+                }
+                case 'stretch':
+                    return P.mapPixels(base, tmp(), P.stretchKernel(this._pwizStretchParams(input)));
+                case 'adjust':
+                    return P.mapPixels(base, tmp(), P.adjustKernel(p.adjust));
+                default:
+                    return base;
+            }
+        },
+        // Everything a slider or picker changes, for the render cache key.
+        _pwizStateKey() {
+            const p = this.pwiz;
+            return JSON.stringify([p.bge.amount, p.decon.amount, p.stars.keep, p.denoise.amount,
+                p.bge.ran, p.decon.ran, p.stars.ran, p.denoise.ran,
+                p.colour.mode, p.colour.gains, p.stretch, p.adjust]);
+        },
+
+        pwizRender() {
+            if (PW.renderQueued) return;
+            PW.renderQueued = true;
+            setTimeout(() => { PW.renderQueued = false; this._pwizDraw(); }, 0);
+        },
+
+        // ── view: zoom and pan ──
+        // PW.view.z is the zoom (1 = the whole image fits) and cx/cy is the
+        // image point at the centre of the view, as fractions. Geometry is
+        // in canvas pixels; s is canvas pixels per image pixel, and (x0, y0)
+        // is the image point at the canvas's top-left corner.
+        _pwizGeom(cv) {
+            const p = this.pwiz, v = PW.view;
+            const Vw = cv.width, Vh = cv.height, W = p.w, H = p.h;
+            const fit = Math.min(Vw / W, Vh / H);
+            const dpr = cv.width / Math.max(1, cv.getBoundingClientRect().width);
+            // Up to 8 screen pixels per image pixel, for pixel peeping.
+            const zMax = Math.max(1, 8 * dpr / fit);
+            v.z = Math.min(zMax, Math.max(1, v.z));
+            const s = fit * v.z;
+            // Keep the image on screen: centred when it fits, else no gap.
+            const hw = Vw / s / 2 / W, hh = Vh / s / 2 / H;
+            v.cx = hw >= 0.5 ? 0.5 : Math.min(1 - hw, Math.max(hw, v.cx));
+            v.cy = hh >= 0.5 ? 0.5 : Math.min(1 - hh, Math.max(hh, v.cy));
+            return { Vw, Vh, W, H, s, fit, dpr, zMax,
+                     x0: v.cx * W - Vw / s / 2, y0: v.cy * H - Vh / s / 2 };
+        },
+        _pwizToImage(g, X, Y) { return { x: g.x0 + X / g.s, y: g.y0 + Y / g.s }; },
+        // Move the view so image point `img` sits under canvas point `at`.
+        _pwizAnchor(cv, img, at) {
+            const g = this._pwizGeom(cv);
+            PW.view.cx = (img.x - (at.X - g.Vw / 2) / g.s) / g.W;
+            PW.view.cy = (img.y - (at.Y - g.Vh / 2) / g.s) / g.H;
+        },
+        _pwizCanvasXY(ev) {
+            const cv = document.getElementById('pwizCanvas');
+            const rect = cv.getBoundingClientRect();
+            const dpr = cv.width / Math.max(1, rect.width);
+            return { X: (ev.clientX - rect.left) * dpr, Y: (ev.clientY - rect.top) * dpr, dpr };
+        },
+        pwizZoomFit() { PW.view = { z: 1, cx: 0.5, cy: 0.5 }; this.pwizRender(); },
+        // One image pixel per screen pixel, around the centre of the view.
+        pwizZoom100() {
+            const cv = document.getElementById('pwizCanvas');
+            if (!cv) return;
+            const g = this._pwizGeom(cv);
+            PW.view.z = g.dpr / g.fit;
+            this.pwizRender();
+        },
+        pwizWheel(ev) {
+            const cv = document.getElementById('pwizCanvas');
+            if (!cv || this.pwiz.busy) return;
+            const pt = this._pwizCanvasXY(ev), g = this._pwizGeom(cv);
+            const img = this._pwizToImage(g, pt.X, pt.Y);
+            PW.view.z = Math.min(g.zMax, Math.max(1, PW.view.z * Math.exp(-ev.deltaY * 0.0015)));
+            this._pwizAnchor(cv, img, pt);
+            this.pwizRender();
+        },
+
+        _pwizToCanvas(img, stf) {
+            const c = document.createElement('canvas');
+            c.width = img.w; c.height = img.h;
+            const x = c.getContext('2d');
+            const id = x.createImageData(img.w, img.h);
+            PolarisProcess.render(img, id, stf, null, 0);
+            x.putImageData(id, 0, 0);
+            return c;
+        },
+        _pwizDraw() {
+            const p = this.pwiz;
+            const cv = document.getElementById('pwizCanvas');
+            if (!p.open || !cv || !PW.pin) return;
+            const rect = cv.getBoundingClientRect();
+            if (rect.width < 2 || rect.height < 2) return;
+            const dprWant = Math.min(2, window.devicePixelRatio || 1);
+            const cw = Math.round(rect.width * dprWant), chh = Math.round(rect.height * dprWant);
+            if (cv.width !== cw || cv.height !== chh) { cv.width = cw; cv.height = chh; }
+            const P = PolarisProcess, id = this.pwizStepId(), g = this._pwizGeom(cv);
+            // Zoomed past the preview's resolution, the view is drawn from the
+            // full-resolution image, so sharpening and noise show for real.
+            const f = PW.pin.factor || 1;
+            const full = g.s * f > 1.25;
+            const unit = full ? 1 : f;
+            const src = full ? PW.snaps[p.step] : PW.pin;
+            const aiFull = PW.pout && PW.ai[id] ? { px: PW.ai[id].out, w: p.w, h: p.h, ch: p.ch } : null;
+            const aiSrc = PW.pout ? (full ? aiFull : PW.pout) : null;
+            const r = {
+                x: Math.floor(g.x0 / unit) - 1, y: Math.floor(g.y0 / unit) - 1,
+                w: Math.ceil(g.Vw / g.s / unit) + 3, h: Math.ceil(g.Vh / g.s / unit) + 3,
+            };
+            const cmp = p.compare && id !== 'crop' && id !== 'export';
+            const key = JSON.stringify([PW.gen, full, r, cmp, this._pwizStateKey()]);
+            let rc = PW.rcache;
+            if (!rc || rc.key !== key) {
+                const base = P.cropFloat(src, r);
+                const ai = aiSrc ? P.cropFloat(aiSrc, r) : null;
+                const after = this._pwizAfterOf(base, ai);
+                let before = cmp && after !== base ? base : null;
+                let stf = PW.stf;
+                if (id === 'stretch') {
+                    // Before is the linear image through the screen stretch,
+                    // after is the real stretch; both are display-ready.
+                    if (before) before = P.mapPixels(base,
+                        { px: new Float32Array(base.px.length), w: base.w, h: base.h, ch: base.ch },
+                        P.stretchKernel(PW.stf));
+                    stf = null;
+                }
+                rc = PW.rcache = { key, base,
+                    after: this._pwizToCanvas(after, stf),
+                    before: before ? this._pwizToCanvas(before, stf) : null };
+            }
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, g.Vw, g.Vh);
+            // Smooth while the image is reduced; show the real pixels when
+            // each one covers several screen pixels.
+            ctx.imageSmoothingEnabled = g.s * unit < 2.5;
+            const b = rc.base;
+            const dx = (b.x * unit - g.x0) * g.s, dy = (b.y * unit - g.y0) * g.s;
+            const dw = b.w * unit * g.s, dh = b.h * unit * g.s;
+            ctx.drawImage(rc.after, dx, dy, dw, dh);
+            if (rc.before) {
+                const sx = p.split * g.Vw;
+                ctx.save();
+                ctx.beginPath(); ctx.rect(0, 0, sx, g.Vh); ctx.clip();
+                ctx.drawImage(rc.before, dx, dy, dw, dh);
+                ctx.restore();
+                ctx.fillStyle = 'rgba(255,255,255,0.9)';
+                ctx.fillRect(Math.round(sx - g.dpr), 0, Math.max(2, 2 * g.dpr), g.Vh);
+            }
+            if (id === 'crop') {
+                const c = p.crop, s = g.s;
+                const rx = (c.x - g.x0) * s, ry = (c.y - g.y0) * s;
+                ctx.save();
+                ctx.fillStyle = 'rgba(0,0,0,0.55)';
+                ctx.beginPath();
+                ctx.rect(-g.x0 * s, -g.y0 * s, g.W * s, g.H * s);
+                ctx.rect(rx, ry, c.w * s, c.h * s);
+                ctx.fill('evenodd');
+                ctx.strokeStyle = '#4fc3f7';
+                ctx.lineWidth = 2 * g.dpr;
+                ctx.strokeRect(rx, ry, c.w * s, c.h * s);
+                ctx.restore();
+            }
+            p.zoomPct = Math.round(g.s / g.dpr * 100);
+            p.zoomed = PW.view.z > 1.001;
+        },
+
+        // ── pointer: pinch and wheel zoom, drag to pan, the crop edges and
+        //    the before/after divider ──
+        pwizPointerDown(ev) {
+            const p = this.pwiz;
+            if (p.busy) return;
+            const cv = document.getElementById('pwizCanvas');
+            try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch { /* old browser */ }
+            const pt = this._pwizCanvasXY(ev);
+            PW.ptrs.set(ev.pointerId, pt);
+            if (PW.ptrs.size >= 2) {
+                // Two fingers: pinch. The image point between them stays
+                // between them, so moving both fingers also pans.
+                const [a, b] = [...PW.ptrs.values()];
+                const g = this._pwizGeom(cv);
+                const mid = { X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2 };
+                PW.drag = { mode: 'pinch', d0: Math.hypot(a.X - b.X, a.Y - b.Y) || 1,
+                            z0: PW.view.z, img: this._pwizToImage(g, mid.X, mid.Y) };
+                return;
+            }
+            // A double tap or double click goes back to the whole image.
+            const now = performance.now(), lt = PW.lastTap;
+            if (lt && now - lt.t < 320 && Math.hypot(pt.X - lt.X, pt.Y - lt.Y) < 30 * pt.dpr) {
+                PW.lastTap = null; PW.drag = null;
+                this.pwizZoomFit();
+                return;
+            }
+            PW.lastTap = { t: now, X: pt.X, Y: pt.Y };
+            const g = this._pwizGeom(cv), tol = 14 * pt.dpr;
+            const zoomed = PW.view.z > 1.001;
+            if (this.pwizStepId() === 'crop') {
+                const c = p.crop;
+                const L = (c.x - g.x0) * g.s, R = (c.x + c.w - g.x0) * g.s;
+                const T = (c.y - g.y0) * g.s, B = (c.y + c.h - g.y0) * g.s;
+                const inY = pt.Y > T - tol && pt.Y < B + tol, inX = pt.X > L - tol && pt.X < R + tol;
+                let mode = null;
+                if (inY && Math.abs(pt.X - L) < tol) mode = 'left';
+                else if (inY && Math.abs(pt.X - R) < tol) mode = 'right';
+                else if (inX && Math.abs(pt.Y - T) < tol) mode = 'top';
+                else if (inX && Math.abs(pt.Y - B) < tol) mode = 'bottom';
+                // Inside the frame, a drag moves it; zoomed in, it pans.
+                else if (!zoomed && pt.X > L && pt.X < R && pt.Y > T && pt.Y < B) mode = 'move';
+                if (mode) {
+                    PW.drag = { mode, p0: this._pwizToImage(g, pt.X, pt.Y), c0: Object.assign({}, c) };
+                    return;
+                }
+            } else if (p.compare && this.pwizStepId() !== 'export') {
+                // Not zoomed, a drag anywhere moves the divider; zoomed in, a
+                // drag pans unless it grabs the divider itself.
+                const sx = p.split * g.Vw;
+                if (!zoomed || Math.abs(pt.X - sx) < tol * 1.5) {
+                    PW.drag = { mode: 'split' };
+                    p.split = Math.min(1, Math.max(0, pt.X / g.Vw));
+                    this.pwizRender();
+                    return;
+                }
+            }
+            PW.drag = zoomed ? { mode: 'pan', X: pt.X, Y: pt.Y, cx: PW.view.cx, cy: PW.view.cy } : null;
+        },
+        pwizPointerMove(ev) {
+            if (!PW.ptrs.has(ev.pointerId)) return;
+            const pt = this._pwizCanvasXY(ev);
+            PW.ptrs.set(ev.pointerId, pt);
+            const d = PW.drag;
+            if (!d) return;
+            const cv = document.getElementById('pwizCanvas');
+            const p = this.pwiz, g = this._pwizGeom(cv), v = PW.view;
+            if (d.mode === 'pinch') {
+                if (PW.ptrs.size < 2) return;
+                const [a, b] = [...PW.ptrs.values()];
+                const dist = Math.hypot(a.X - b.X, a.Y - b.Y) || 1;
+                v.z = Math.min(g.zMax, Math.max(1, d.z0 * dist / d.d0));
+                this._pwizAnchor(cv, d.img, { X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2 });
+                this.pwizRender();
+                return;
+            }
+            if (d.mode === 'pan') {
+                v.cx = d.cx - (pt.X - d.X) / g.s / g.W;
+                v.cy = d.cy - (pt.Y - d.Y) / g.s / g.H;
+                this.pwizRender();
+                return;
+            }
+            if (d.mode === 'split') {
+                p.split = Math.min(1, Math.max(0, pt.X / g.Vw));
+                this.pwizRender();
+                return;
+            }
+            // Crop edges or the whole frame, in image pixels.
+            const q = this._pwizToImage(g, pt.X, pt.Y);
+            const W = p.w, H = p.h, c0 = d.c0, min = 32;
+            const X = Math.round(q.x), Y = Math.round(q.y);
+            let { x, y, w, h } = c0;
+            if (d.mode === 'left') { x = Math.min(X, c0.x + c0.w - min); w = c0.x + c0.w - x; }
+            else if (d.mode === 'right') { w = Math.max(min, X - c0.x); }
+            else if (d.mode === 'top') { y = Math.min(Y, c0.y + c0.h - min); h = c0.y + c0.h - y; }
+            else if (d.mode === 'bottom') { h = Math.max(min, Y - c0.y); }
+            else {
+                x = c0.x + Math.round(q.x - d.p0.x);
+                y = c0.y + Math.round(q.y - d.p0.y);
+            }
+            x = Math.max(0, Math.min(x, W - min)); y = Math.max(0, Math.min(y, H - min));
+            w = Math.min(w, W - x); h = Math.min(h, H - y);
+            p.crop = { x, y, w, h };
+            this.pwizRender();
+        },
+        pwizPointerUp(ev) {
+            PW.ptrs.delete(ev.pointerId);
+            // Lifting one finger of a pinch ends it; the other doesn't start
+            // a drag until it is put down again.
+            if (!PW.ptrs.size || (PW.drag && PW.drag.mode === 'pinch')) PW.drag = null;
+        },
+
+        pwizCropAuto() {
+            const input = PW.snaps[this.pwiz.step];
+            if (!input) return;
+            const r = PolarisProcess.autoCropRect(input, 0, 4);
+            this.pwiz.crop = { x: r.x, y: r.y, w: r.w, h: r.h };
+            this.pwizRender();
+        },
+        pwizCropReset() {
+            const p = this.pwiz;
+            p.crop = { x: 0, y: 0, w: p.w, h: p.h };
+            this.pwizRender();
+        },
+
+        // ── AI steps ──
+        async pwizRunAi() {
+            const p = this.pwiz, id = this.pwizStepId();
+            const input = PW.snaps[p.step];
+            const label = (this.pwizModelChoices(id).find(c => c.key === p[id].model) || {}).label || '';
+            const ok = await this._pwizBusy(this._t('Running {model}', { model: label }), async () => {
+                await this._pwizRunModel(id, input);
+            });
+            if (!ok) return;
+            p[id].ran = p[id].model;
+            PW.pout = PW.ai[id].pout;
+            this.pwizRender();
+        },
+        async _pwizRunModel(id, input) {
+            if (typeof OnnxRegistry === 'undefined') throw new Error(this._t('The AI runtime is not loaded'));
+            if (!(await this._ensureOnnxLicenseAccepted())) throw new Error(this._t('The model licence was not accepted'));
+            const p = this.pwiz;
+            const onProgress = (phase, frac) => {
+                p.phase = this._t('Running: {phase}', { phase });
+                p.progress = frac != null ? frac : null;
+            };
+            const useGpu = !!this.graxpert?.modalUseGpu;
+            let out;
+            if (id === 'stars') {
+                const model = p.stars.model || 'starrem2k13';
+                if (!(await this._ensureStarModel(model, undefined)))
+                    throw new Error(this._t('The model could not be downloaded'));
+                const res = await new OnnxRegistry.StarRemovalPipeline().run(input.px, input.w, input.h, {
+                    channels: input.ch, model, useGpu, autoStretch: true, stretchTarget: 0.15, passes: 1,
+                    reduceHalos: this.starRemoval._reduceHalosDefault(model),
+                    haloStrength: this.starRemoval._haloDefault(model), onProgress,
+                });
+                out = res.starless;
+            } else {
+                const c = this.pwizModelChoices(id).find(x => x.key === p[id].model);
+                if (!c) throw new Error(this._t('Pick a model first'));
+                if (!c.installed && !(await this.ensureModelInstalled(c.family, c.version)))
+                    throw new Error(this._t('The model could not be downloaded'));
+                // Each model runs once at full strength: the slider then blends
+                // its output with the input.
+                const opts = { channels: input.ch, version: c.version, useGpu, onProgress };
+                if (id === 'bge') opts.correction = 'Subtraction';
+                if (id === 'denoise') opts.strength = 1;
+                if (id === 'decon') {
+                    Object.assign(opts, { family: c.family, target: c.target, strength: 1,
+                        psfPixels: await this._pwizFwhm() });
+                }
+                const res = await OnnxRegistry.runOneShot(id, input.px, input.w, input.h, opts);
+                out = res.pixels;
+            }
+            if (!out || out.length !== input.px.length)
+                throw new Error(this._t('The model returned an image of a different size'));
+            const full = { px: out, w: input.w, h: input.h, ch: input.ch };
+            PW.ai[id] = { input, key: p[id].model, out, pout: PolarisProcess.toProxy(full, this._pwizProxyDim()) };
+            return PW.ai[id];
+        },
+        // Star size for the sharpening models, measured once on the stack
+        // (a crop doesn't change it).
+        async _pwizFwhm() {
+            const d = this.pwiz.decon;
+            if (d.fwhm == null) {
+                let f = null;
+                try { f = await this._wfMeasureFwhm(this.pwiz.path); } catch { /* fall back */ }
+                d.fwhm = f && f > 0 ? Math.round(f * 10) / 10 : 3.0;
+            }
+            return d.fwhm;
+        },
+        pwizModelChanged() {
+            const id = this.pwizStepId();
+            const c = PW.ai[id];
+            PW.pout = c && c.input === PW.snaps[this.pwiz.step] && c.key === this.pwiz[id].model ? c.pout : null;
+            this.pwiz[id].ran = PW.pout ? this.pwiz[id].model : '';
+            this.pwizRender();
+        },
+
+        // ── colour ──
+        async _pwizColourCheck() {
+            const c = this.pwiz.colour;
+            try {
+                const r = await this.apiFetch('/api/studio/colorcal/catalog-status');
+                c.catalog = r.ok ? await r.json() : null;
+            } catch { c.catalog = null; }
+            try {
+                const r = await this.apiFetch('/api/files/fits-headers?path=' + encodeURIComponent(this.pwiz.path));
+                c.solved = r.ok && /"CRVAL1"/.test(await r.text());
+            } catch { c.solved = false; }
+        },
+        pwizColourModeChanged() {
+            const c = this.pwiz.colour;
+            c.gains = c.measured === c.mode ? c.gains : null;
+            if (c.measured !== c.mode) c.info = '';
+            this.pwizRender();
+        },
+        // Plate solve the stack if it isn't solved yet, then have the host
+        // measure the white balance (PCC or SPCC) without writing a file.
+        async pwizColourMeasure() {
+            const p = this.pwiz, c = p.colour, path = p.path;
+            const ok = await this._pwizBusy(this._t('Plate solving'), async () => {
+                if (!c.solved) {
+                    const r = await this.apiPost('/api/platesolve/solve-file',
+                        { path, writeWcsHeaders: true }, { timeout: 180000 });
+                    const j = await r.json();
+                    if (!j || !j.success) throw new Error(j?.error || this._t('The plate solve failed'));
+                    c.solved = true;
+                }
+                p.phase = this._t('Measuring the star colours');
+                let st;
+                if (c.mode === 'spcc') {
+                    const opt = await (await this.apiFetch('/api/studio/spcc/options')).json();
+                    const o = opt.spcc || opt;
+                    let sg = {};
+                    try { sg = await (await this.apiFetch('/api/studio/spcc/suggest?framePath=' + encodeURIComponent(path))).json(); } catch { /* optional */ }
+                    const sensors = o.sensors || [];
+                    const sensor = sensors.find(s => s.id === sg.sensorId) || sensors[0];
+                    const sets = (o.filterSets || []).filter(f => f.kind === 'any' || f.kind === sensor?.kind);
+                    const set = sets.find(f => f.id === sg.filterSetId) || sets[0];
+                    const white = (o.whiteRefs || [])[0];
+                    if (!sensor || !set || !white) throw new Error(this._t('The SPCC curve database is not available'));
+                    const r = await this.apiPost('/api/studio/spcc', {
+                        framePath: path, sensorId: sensor.id, filterSetId: set.id,
+                        whiteRefId: white.id, source: 'auto', coefficientsOnly: true });
+                    const { jobId } = await r.json();
+                    st = await this._ccPoll('/api/studio/spcc/' + jobId + '/status');
+                    if (st) c.info = this._t('{n} stars, {sensor}', { n: st.matchedStars || 0, sensor: sensor.name || sensor.id });
+                } else {
+                    const r = await this.apiPost('/api/studio/colorcal', {
+                        framePath: path, mode: 'pcc', bgSample: 'auto', coefficientsOnly: true });
+                    const { jobId } = await r.json();
+                    st = await this._ccPoll('/api/studio/colorcal/' + jobId);
+                    if (st) c.info = this._t('{n} stars matched', { n: st.matchedStars || 0 });
+                }
+                if (!st) throw new Error(this._t('The colour measurement timed out'));
+                c.gains = [st.gainR, st.gainG, st.gainB];
+                c.measured = c.mode;
+            });
+            if (ok) this.pwizRender();
+        },
+        async pwizDownloadCatalog() {
+            await this._pwizBusy(this._t('Downloading the star catalogue'), async () => {
+                await this.apiPost('/api/studio/colorcal/download-apass', {});
+                for (let i = 0; i < 3600; i++) {
+                    await new Promise(r => setTimeout(r, 1000));
+                    const s = await (await this.apiFetch('/api/studio/colorcal/download-apass/status')).json();
+                    if (s.progress != null) this.pwiz.progress = s.progress;
+                    if (s.state === 'error') throw new Error(s.message || this._t('The download failed'));
+                    if (s.installed || s.state === 'done') break;
+                    if (s.state === 'idle' && i > 2) break;
+                }
+            });
+            await this._pwizColourCheck();
+        },
+
+        // ── navigation ──
+        // Apply step i to its input at full resolution.
+        async _pwizCommit(i, input) {
+            const P = PolarisProcess, p = this.pwiz, id = PWIZ_STEPS[i].id;
+            const blank = () => ({ px: new Uint16Array(input.px.length), w: input.w, h: input.h, ch: input.ch });
+            switch (id) {
+                case 'crop': {
+                    const r = p.crop;
+                    if (r.x === 0 && r.y === 0 && r.w === input.w && r.h === input.h) return input;
+                    return P.crop(input, r);
+                }
+                case 'bge': case 'decon': case 'stars': case 'denoise': {
+                    const t = this._pwizBlendT(id);
+                    if (!p[id].ran || t <= 0) return input;
+                    let c = PW.ai[id];
+                    if (!c || c.input !== input || c.key !== p[id].model) c = await this._pwizRunModel(id, input);
+                    return P.lerp(input, { px: c.out }, t, blank());
+                }
+                case 'colour': {
+                    const prm = this._pwizColourParams(input);
+                    return prm ? P.mapPixels(input, blank(), P.colourKernel(prm)) : input;
+                }
+                case 'stretch':
+                    return P.mapPixels(input, blank(), P.stretchKernel(this._pwizStretchParams(input)));
+                case 'adjust':
+                    return P.mapPixels(input, blank(), P.adjustKernel(p.adjust));
+                default:
+                    return input;
+            }
+        },
+
+        async pwizNext() {
+            const p = this.pwiz;
+            if (p.busy || p.step >= PWIZ_STEPS.length - 1) return;
+            const i = p.step;
+            const ok = await this._pwizBusy(this._t('Applying {step}', { step: this._t(PWIZ_STEPS[i].label) }), async () => {
+                PW.snaps[i + 1] = await this._pwizCommit(i, PW.snaps[i]);
+            });
+            if (!ok) return;
+            // Everything after this step was built on the old result.
+            PW.snaps.length = i + 2;
+            p.done = i;
+            this._pwizTrimMemory(i + 1);
+            p.step = i + 1;
+            this._pwizEnter();
+        },
+        // Skip an AI step: the image passes through unchanged.
+        pwizSkip() {
+            const id = this.pwizStepId();
+            if (this.pwiz[id] && 'ran' in this.pwiz[id]) this.pwiz[id].ran = '';
+            PW.pout = null;
+            this.pwizNext();
+        },
+        pwizBack() { if (this.pwiz.step > 0) this.pwizGo(this.pwiz.step - 1); },
+        async pwizGo(k) {
+            const p = this.pwiz;
+            if (p.busy || k === p.step || k < 0 || k > p.done + 1) return;
+            if (!PW.snaps[k]) {
+                // The snapshot was dropped to save memory: rebuild it from the
+                // nearest earlier one with each step's settings.
+                let j = k;
+                while (j > 0 && !PW.snaps[j]) j--;
+                const ok = await this._pwizBusy(this._t('Rebuilding'), async () => {
+                    for (let m = j; m < k; m++) {
+                        p.phase = this._t('Applying {step}', { step: this._t(PWIZ_STEPS[m].label) });
+                        PW.snaps[m + 1] = await this._pwizCommit(m, PW.snaps[m]);
+                    }
+                });
+                if (!ok) return;
+            }
+            p.step = k;
+            this._pwizEnter();
+        },
+        // Keep the snapshots within about a quarter of the device memory:
+        // drop the oldest ones (never the stack itself or the current input).
+        _pwizTrimMemory(current) {
+            const gb = Math.min(8, navigator.deviceMemory || 4);
+            const budget = gb * 1024 * 1024 * 1024 / 4;
+            const bytes = (img) => img ? img.px.byteLength : 0;
+            const total = () => PW.snaps.reduce((s, x) => s + bytes(x), 0)
+                + Object.values(PW.ai).reduce((s, c) => s + (c ? c.out.byteLength : 0), 0);
+            for (let j = 1; j < current && total() > budget; j++) {
+                if (PW.snaps[j] && PW.snaps[j] !== PW.snaps[0] && PW.snaps[j] !== PW.snaps[current]) PW.snaps[j] = null;
+            }
+            for (const [k, c] of Object.entries(PW.ai)) {
+                if (c && !PW.snaps.includes(c.input)) delete PW.ai[k];
+            }
+        },
+
+        // ── export ──
+        _pwizStem() {
+            return (this.pwiz.name || 'image').replace(/\.(fits?|fts)$/i, '') + '_processed';
+        },
+        _pwizFinal() { return PW.snaps[PWIZ_IDX.export]; },
+        _pwizDownloadBlob(blob, name) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        },
+        async pwizExport(kind) {
+            const img = this._pwizFinal();
+            if (!img) return;
+            const stem = this._pwizStem();
+            await this._pwizBusy(this._t('Exporting'), async () => {
+                if (kind === 'tif') {
+                    this._pwizDownloadBlob(PolarisProcess.tiff16(img), stem + '.tif');
+                } else if (kind === 'jpg') {
+                    this._pwizDownloadBlob(await PolarisProcess.jpeg(img), stem + '.jpg');
+                } else if (kind === 'share') {
+                    const file = new File([await PolarisProcess.jpeg(img)], stem + '.jpg', { type: 'image/jpeg' });
+                    if (!navigator.canShare || !navigator.canShare({ files: [file] }))
+                        throw new Error(this._t('This browser cannot share files'));
+                    await navigator.share({ files: [file], title: stem });
+                } else if (kind === 'host') {
+                    const saved = [];
+                    for (const [ext, blob] of [['tif', PolarisProcess.tiff16(img)], ['jpg', await PolarisProcess.jpeg(img)]]) {
+                        const fd = new FormData();
+                        fd.append('source', this.pwiz.path);
+                        fd.append('ext', ext);
+                        fd.append('file', blob, stem + '.' + ext);
+                        // apiUpload shows the transfer in the activity bar and
+                        // throws on an HTTP error (the reason is in e.body).
+                        const r = await this.apiUpload('/api/studio/process/save', fd,
+                            { label: this._t('Save {name}', { name: stem + '.' + ext }) });
+                        const j = await r.json().catch(() => ({}));
+                        saved.push(j.path);
+                    }
+                    this.pwiz.saved = saved;
+                    try { this.filesReload?.(); } catch { /* non-fatal */ }
+                }
+            });
+        },
+        pwizStepInfo() {
+            switch (this.pwizStepId()) {
+                case 'bge': return { title: 'Background',
+                    text: 'Removes the light pollution gradient. The model runs once; the slider sets how much of the gradient comes out.',
+                    slider: 'Gradient removed' };
+                case 'decon': return { title: 'Sharpen',
+                    text: 'Deconvolution: tightens the stars and brings back the detail the seeing softened. Polaris measures the star size on the stack.',
+                    slider: 'Strength' };
+                case 'stars': return { title: 'Stars',
+                    text: 'Removes the stars with AI and puts back the share you choose, so the nebula stands out.',
+                    slider: '' };
+                case 'denoise': return { title: 'Denoise',
+                    text: 'Reduces the noise and keeps the faint detail.',
+                    slider: 'Strength' };
+                default: return { title: '', text: '', slider: '' };
+            }
+        },
+        pwizAdjustSliders() {
+            return [
+                { k: 'exposure',   label: 'Exposure',    min: -2,  max: 2, step: 0.05, fmt: 'ev' },
+                { k: 'contrast',   label: 'Contrast',    min: -1,  max: 1, step: 0.01, fmt: 'pct' },
+                { k: 'highlights', label: 'Highlights',  min: -1,  max: 1, step: 0.01, fmt: 'pct' },
+                { k: 'shadows',    label: 'Shadows',     min: -1,  max: 1, step: 0.01, fmt: 'pct' },
+                { k: 'black',      label: 'Black point', min: 0,   max: 0.3, step: 0.002, fmt: 'pt' },
+                { k: 'white',      label: 'White point', min: 0.7, max: 1, step: 0.002, fmt: 'pt' },
+                { k: 'vibrance',   label: 'Vibrance',    min: -1,  max: 1, step: 0.01, fmt: 'pct' },
+                { k: 'saturation', label: 'Saturation',  min: -1,  max: 1, step: 0.01, fmt: 'pct' },
+            ];
+        },
+        pwizAdjustText(a) {
+            const v = Number(this.pwiz.adjust[a.k]) || 0;
+            if (a.fmt === 'ev') return (v > 0 ? '+' : '') + v.toFixed(2) + ' EV';
+            if (a.fmt === 'pt') return (v * 100).toFixed(1) + '%';
+            return (v > 0 ? '+' : '') + Math.round(v * 100);
+        },
+        pwizAdjustReset() {
+            Object.assign(this.pwiz.adjust, { exposure: 0, contrast: 0, highlights: 0, shadows: 0,
+                black: 0, white: 1, vibrance: 0, saturation: 0 });
+            this.pwizRender();
+        },
+        pwizCanShare() {
+            try { return !!(navigator.canShare && navigator.canShare({ files: [new File([''], 'a.jpg', { type: 'image/jpeg' })] })); }
+            catch { return false; }
+        },
+
         // Whether a script can run against the CURRENT selection. Only frame
         // scripts have a real constraint: they consume one frame, so they need
         // exactly one selected. Folder scripts always have a folder to work on,
@@ -20896,6 +22000,7 @@ function ninaApp() {
         // cd to either the persisted cwd, the current Studio root, or
         // the first root as a last resort.
         async filesInit() {
+            this._studioRankTools();
             try {
                 this.files.roots = await this.apiGet('/api/files/roots');
             } catch (e) {
@@ -42656,7 +43761,7 @@ function ninaApp() {
                 { type: 'denoise',  label: 'Denoise', kind: 'onnx', family: 'denoise', suffix: '_denoise',
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 } ],
                   defaults: { strength: 0.5 } },
-                { type: 'detail',   label: 'Detail / Sharpen', kind: 'onnx', family: 'detail', suffix: '_detail',
+                { type: 'detail',   label: 'Detail / Sharpen', kind: 'onnx', pipeline: 'decon', family: 'detail', suffix: '_detail',
                   // Auto measures the star FWHM per-image (server PSF extractor)
                   // and feeds it as psfPixels, so the sharpen matches the actual
                   // seeing without the user guessing.
@@ -42664,7 +43769,7 @@ function ninaApp() {
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 },
                             { k: 'psfPixels', label: 'FWHM (px)', type: 'number', min: 0.5, max: 20, step: 0.1, def: 4.0 } ],
                   defaults: { strength: 0.5, psfPixels: 4.0, auto: true } },
-                { type: 'halo',     label: 'Halo Removal', kind: 'onnx', family: 'halo', suffix: '_halo',
+                { type: 'halo',     label: 'Halo Removal', kind: 'onnx', pipeline: 'haloremoval', family: 'halo', suffix: '_halo',
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 } ],
                   defaults: { strength: 0.5 } },
                 { type: 'upscale',  label: 'Upscale', kind: 'onnx', family: 'upscale', suffix: '_upscale',
@@ -43197,7 +44302,9 @@ function ninaApp() {
                             + (frac != null ? ' ' + Math.round(frac * 100) + '%' : '') });
                 },
             });
-            const result = await OnnxRegistry.runOneShot(op.family, src.pixels, src.width, src.height, opts);
+            // The pipeline name differs from the model family for Detail (the
+            // decon pipeline, family 'detail') and Halo ('haloremoval').
+            const result = await OnnxRegistry.runOneShot(op.pipeline || op.family, src.pixels, src.width, src.height, opts);
             const out = await this._onnxSaveResult(inputPath, op.suffix, result.pixels,
                 result.width, result.height, result.channels);
             if (result.background) {

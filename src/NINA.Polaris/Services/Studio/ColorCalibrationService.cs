@@ -85,7 +85,10 @@ public class ColorCalibrationService {
         string BgSample = "auto",
         PatchRoi? BgPatch = null,
         // Manual mode also needs a white-reference patch:
-        PatchRoi? WhitePatch = null);
+        PatchRoi? WhitePatch = null,
+        // Measure only: report the offsets and gains without writing a
+        // calibrated FITS. The STUDIO processing wizard applies them itself.
+        bool CoefficientsOnly = false);
 
     public string StartJob(ColorCalibrationRequest req) {
         if (req == null) throw new ArgumentNullException(nameof(req));
@@ -172,6 +175,17 @@ public class ColorCalibrationService {
                     throw new ArgumentException(
                         $"Unknown color-calibration mode '{req.Mode}'. " +
                         "Expected one of: bg, manual, pcc.");
+            }
+
+            if (req.CoefficientsOnly) {
+                _jobs[jobId] = _jobs[jobId] with {
+                    InProgress = false,
+                    Stage = "done",
+                    OffsetR = offsets[0], OffsetG = offsets[1], OffsetB = offsets[2],
+                    GainR = gains[0], GainG = gains[1], GainB = gains[2],
+                    WhiteBalance = wbSummary,
+                };
+                return;
             }
 
             // ── Phase 3: apply per-pixel ─────────────────────────────

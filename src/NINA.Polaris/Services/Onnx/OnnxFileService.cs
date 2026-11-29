@@ -139,27 +139,35 @@ public class OnnxFileService {
             var data = new ushort[(long)width * height * channels];
             Buffer.BlockCopy(pixelsLE16, 0, data, 0, pixelsLE16.Length);
 
-            // Carry the source's Bayer pattern into a mono result so the STUDIO
-            // browser and the before/after comparer can still debayer it (they
-            // key off BAYERPAT). A 3-channel result is already colour and must
+            // Carry the source's header over: the metadata (target, focal
+            // length, exposure...) and the plate solve. The AI steps keep
+            // the geometry, so the source's WCS is still valid when the size
+            // matches; an upscale changes the size, so its WCS is dropped.
+            // The Bayer pattern goes into a mono result so the STUDIO browser
+            // and the before/after comparer can still debayer it (they key
+            // off BAYERPAT). A 3-channel result is already colour and must
             // not claim a CFA.
             var pattern = NINA.Core.Enum.BayerPatternEnum.None;
-            if (channels == 1) {
-                try {
-                    using var hfs = File.OpenRead(sourcePath);
-                    var headers = FITSReader.ReadHeadersOnly(hfs);
-                    if (headers.TryGetValue("BAYERPAT", out var card)) {
-                        pattern = (card.Value ?? "").Trim().ToUpperInvariant() switch {
-                            "RGGB" => NINA.Core.Enum.BayerPatternEnum.RGGB,
-                            "BGGR" => NINA.Core.Enum.BayerPatternEnum.BGGR,
-                            "GBRG" => NINA.Core.Enum.BayerPatternEnum.GBRG,
-                            "GRBG" => NINA.Core.Enum.BayerPatternEnum.GRBG,
-                            _ => NINA.Core.Enum.BayerPatternEnum.None,
-                        };
-                    }
-                } catch (Exception ex) {
-                    _logger.LogDebug(ex, "OnnxFile save: could not read source BAYERPAT");
+            ImageMetaData meta = new();
+            NINA.Image.FileFormat.FITS.WcsInfo? wcs = null;
+            try {
+                using var hfs = File.OpenRead(sourcePath);
+                var headers = FITSReader.ReadHeadersOnly(hfs);
+                meta = FITSReader.MetaDataFromHeaders(headers);
+                int srcW = headers.TryGetValue("NAXIS1", out var w1) && int.TryParse(w1.Value, out var sw) ? sw : 0;
+                int srcH = headers.TryGetValue("NAXIS2", out var h1) && int.TryParse(h1.Value, out var sh) ? sh : 0;
+                if (srcW == width && srcH == height) wcs = WcsHeaders.Read(headers);
+                if (channels == 1 && headers.TryGetValue("BAYERPAT", out var card)) {
+                    pattern = (card.Value ?? "").Trim().ToUpperInvariant() switch {
+                        "RGGB" => NINA.Core.Enum.BayerPatternEnum.RGGB,
+                        "BGGR" => NINA.Core.Enum.BayerPatternEnum.BGGR,
+                        "GBRG" => NINA.Core.Enum.BayerPatternEnum.GBRG,
+                        "GRBG" => NINA.Core.Enum.BayerPatternEnum.GRBG,
+                        _ => NINA.Core.Enum.BayerPatternEnum.None,
+                    };
                 }
+            } catch (Exception ex) {
+                _logger.LogDebug(ex, "OnnxFile save: could not read the source header");
             }
 
             var props = new ImageProperties {
@@ -168,8 +176,8 @@ public class OnnxFileService {
                 IsBayered = pattern != NINA.Core.Enum.BayerPatternEnum.None,
                 BayerPattern = pattern,
                 Channels = channels,
+                Wcs = wcs,
             };
-            var meta = new ImageMetaData();
             meta.Camera.BayerPattern = pattern;
             var image = new BaseImageData(data, props, meta);
             FITSWriter.Write(image, outPath);

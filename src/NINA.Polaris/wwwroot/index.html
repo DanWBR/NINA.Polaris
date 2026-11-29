@@ -44,10 +44,10 @@
          ?v= cache-bust token, bumped together on every deploy. -->
     <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261112-navorder">
     <link rel="stylesheet" href="/css/parts/02-imaging-panels.css?v=20261126-tapfocus">
-    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261119-modalscroll">
+    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261128-onebar">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261127-skyrotcard">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
-    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261011-kblift">
+    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261128-pwiz">
     <link rel="stylesheet" href="/css/parts/07-guide-editor.css?v=20261119-pmfiles">
     <link rel="stylesheet" href="/css/parts/08-plan-misc.css?v=20261119-modalscroll">
     <link rel="stylesheet" href="/css/parts/09-mobile.css?v=20260801-hscroll">
@@ -14277,6 +14277,8 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                 <div class="files-clipboard" x-show="files.clipboard" x-cloak>
                     <span x-text="(files.clipboard?.mode || '') + ' ' + (files.clipboard?.paths?.length || 0) + ' item(s)'"></span>
                     <span class="text-muted" x-text="'from ' + (files.clipboard?.sourceDir || '')"></span>
+                    <button class="btn btn-sm btn-primary" @click="filesPaste()"
+                            title="Paste clipboard contents into the current folder">Paste</button>
                     <button class="btn btn-sm" @click="files.clipboard = null">Clear</button>
                 </div>
 
@@ -14287,392 +14289,75 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                      on the RIGHT of the list, giving the list their height. -->
                 <div class="files-body">
                 <div class="files-toolbars">
-                <!-- Action toolbar, icon-only. Every button has a
-                     `title` for the tooltip; native browser behaviour
-                     covers both desktop hover and mobile long-press
-                     (iOS Safari and modern Android Chrome both pop
-                     the title text on long-touch). `aria-label` mirrors
-                     `title` for screen readers. Logical groups
-                     (file ops / edit ops / AI ops / studio root) are
-                     separated by thin `files-actions-sep` dividers
-                     so the toolbar stays scannable at a glance. -->
-                <div class="files-actions files-actions-icons">
-                    <span class="files-ai-label" aria-hidden="true">FILE TOOLS</span>
-                    <!-- Set the current/selected folder as the Studio scan root.
-                         First in the toolbar: it's the primary action here. -->
-                    <button class="btn btn-sm btn-icon btn-primary"
-                            @click="filesSetStudioRoot()"
-                            :title="filesSelectedDir() ? 'Set the selected folder as the Studio scan root' : 'Set the current folder as the Studio scan root'"
-                            aria-label="Set as Studio root">
-                        <span class="files-icon">⭐</span>
-                        <span class="files-icon-label">Studio root</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- File ops -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesMkdir()"
-                            title="New folder" aria-label="New folder">
-                        <span class="files-icon">+</span>
-                        <span class="files-icon-label">New folder</span>
-                    </button>
-                    <label class="btn btn-sm btn-icon" style="cursor:pointer"
-                           title="Upload files from your device" aria-label="Upload">
-                        <span class="files-icon">⬆</span>
-                        <span class="files-icon-label">Upload</span>
-                        <input type="file" multiple style="display:none"
-                               @change="filesUpload($event.target.files); $event.target.value = ''">
-                    </label>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesDownload()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Download selected (single file or ZIP for multiple)"
-                            aria-label="Download">
-                        <span class="files-icon">⬇</span>
-                        <span class="files-icon-label">Download</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesShareSelected()"
-                            :disabled="!filesCanShare()"
-                            title="Share the selected file. A FITS is shared as the rendered image, so it opens anywhere."
-                            aria-label="Share">
-                        <span class="files-icon">&#x21AA;</span>
-                        <span class="files-icon-label">Share</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesSendToCloud()"
-                            :disabled="files.selectedPaths.length !== 1"
-                            title="Upload the selected folder to the storage target. The local copy stays."
-                            aria-label="Send to storage">
-                        <span class="files-icon">&#9729;</span>
-                        <span class="files-icon-label">Send to cloud</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesCopy()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Copy selected to clipboard" aria-label="Copy">
-                        <span class="files-icon">📋</span>
-                        <span class="files-icon-label">Copy</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesCut()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Cut selected to clipboard" aria-label="Cut">
-                        <span class="files-icon">✂</span>
-                        <span class="files-icon-label">Cut</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesPaste()"
-                            :disabled="!files.clipboard"
-                            title="Paste clipboard contents into the current folder"
-                            aria-label="Paste">
-                        <span class="files-icon">📥</span>
-                        <span class="files-icon-label">Paste</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesRename()"
-                            :disabled="files.selectedPaths.length !== 1"
-                            title="Rename selected file or folder" aria-label="Rename">
-                        <span class="files-icon">✏</span>
-                        <span class="files-icon-label">Rename</span>
-                    </button>
-                    <!-- Selection helpers: select every file in this folder
-                         (directories excluded) / invert the current file
-                         selection. Always available. -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesSelectAllFiles()"
-                            :disabled="!files.entries.some(e => !e.isDirectory)"
-                            title="Select all files in this folder (folders excluded)"
-                            aria-label="Select all">
-                        <span class="files-icon">☑️</span>
-                        <span class="files-icon-label">Select all</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesInvertSelection()"
-                            :disabled="!files.entries.some(e => !e.isDirectory)"
-                            title="Invert selection: select the files that aren't selected, deselect the rest"
-                            aria-label="Invert selection">
-                        <span class="files-icon">🔀</span>
-                        <span class="files-icon-label">Invert</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Open the selected image in the viewer (same as a
-                         double-click/double-tap on the row, made discoverable). -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="filesViewSelected()"
-                            :disabled="files.selectedPaths.length !== 1 || !!filesSelectedDir()"
-                            title="View: open the selected image in the viewer (or double-click the row)"
-                            aria-label="View">
-                        <span class="files-icon">👁️</span>
-                        <span class="files-icon-label">View</span>
-                    </button>
-                    <!-- Batch rename FITS files from their header fields
-                         (e.g. {OBJECT}_{FILTER}_{EXPTIME}s_{n:03}). Preview
-                         before applying. Enabled for one or more selected. -->
-                    <button class="btn btn-sm btn-icon"
-                            @click="batchRenameOpen()"
-                            :disabled="files.selectedPaths.length < 1"
-                            title="Batch rename selected files from FITS header fields"
-                            aria-label="Batch rename">
-                        <span class="files-icon">🏷</span>
-                        <span class="files-icon-label">Batch</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon btn-danger"
-                            @click="filesDelete()"
-                            :disabled="files.selectedPaths.length === 0"
-                            title="Delete selected (asks for confirmation)"
-                            aria-label="Delete">
-                        <span class="files-icon">🗑</span>
-                        <span class="files-icon-label">Delete</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Edit ops. GX-12d: arbitrary two-file before/after
-                         comparator. Reuses the GraXpert run modal, select any
-                         two files (FITS or raster) for the slider-divider
-                         viewer. The earlier-sorted file is BEFORE so a master
-                         next to its _denoise sibling lands the right way
-                         around by default. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 2
-                                       || filesSelectionHasDir()"
-                            @click="filesCompareSelected()"
-                            title="Compare the two selected files in a before/after viewer"
-                            aria-label="Compare">
-                        <span class="files-icon">↔</span>
-                        <span class="files-icon-label">Compare</span>
-                    </button>
-                </div>
-
-                <!-- AI Tools, dedicated second toolbar grouping the editing
-                     tools plus every in-browser ONNX model tool: StarNet
-                     remove-stars, GraXpert BGE / deconvolution / denoise, and
-                     Polaris's own halo removal + upscaling. AI-TOOLS-DISCOVERY:
-                     the AI buttons are always offered (onnxToolOffered /
-                     onnxStarnetAvailable now count downloadable models too) and
-                     pull their model on demand, so nothing hides just because a
-                     model hasn't been downloaded yet. The bar is always shown,
-                     it also carries the non-AI editing tools (Blend/Edit/Crop/
-                     Analyze/Solve/…) which must never depend on a model. -->
-                <div class="files-actions files-actions-icons files-ai-toolbar"
-                     x-show="true">
-                    <span class="files-ai-label" aria-hidden="true">PROCESSING TOOLS</span>
-                    <!-- Edit / analysis tools (moved off the file bar). -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 2
-                                       || filesSelectionHasDir()"
-                            @click="blendOpenForSelection()"
-                            title="Image Blend: recombine two images (e.g. starless + stars) with independent stretch + Screen blend"
-                            aria-label="Image Blend">
-                        <span class="files-icon">🎚️</span>
-                        <span class="files-icon-label">Blend</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon" data-tour="studio-editor"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="filesOpenInEditor()"
-                            title="Open this file in the Lightroom-style editor"
-                            aria-label="Edit">
-                        <span class="files-icon">🎨</span>
-                        <span class="files-icon-label">Edit</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="cropOpenForFile(files.selectedPaths[0])"
-                            title="Crop a rectangle from this image (saves as _crop.fits)"
-                            aria-label="Crop">
-                        <span class="files-icon">⌗</span>
-                        <span class="files-icon-label">Crop</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null"
-                            @click="analyzeOpenForFile(files.selectedPaths[0])"
-                            title="Analyze tilt &amp; aberrations in this image"
-                            aria-label="Analyze">
-                        <span class="files-icon">🔬</span>
-                        <span class="files-icon-label">Analyze</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null
-                                       || filesSolveBusy"
-                            @click="filesOpenSolveModal(files.selectedPaths[0])"
-                            :title="filesSolveBusy
-                                ? 'Plate solve in progress...'
-                                : 'Plate solve: identify RA/Dec/rotation from this FITS'"
-                            aria-label="Plate solve">
-                        <span class="files-icon" x-show="!filesSolveBusy">🎯</span>
-                        <span class="files-icon" x-show="filesSolveBusy">⏳</span>
-                        <span class="files-icon-label">Solve</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="starColorOpenModal(files.selectedPaths[0])"
-                            title="Star colour repair (SVBony debayer fringe). Select one OSC frame; run before BGE."
-                            aria-label="Star colour repair">
-                        <span class="files-icon" x-text="starColor.busy ? '⏳' : '🔘'"></span>
-                        <span class="files-icon-label">Star fix</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="violetHaloOpenModal(files.selectedPaths[0])"
-                            title="Violet halo: removes the out-of-focus violet skirt an ED doublet leaves around bright stars. Select one OSC frame."
-                            aria-label="Violet halo">
-                        <span class="files-icon" x-text="violetHalo.busy ? '⏳' : '🟣'"></span>
-                        <span class="files-icon-label">Violet halo</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="debugTools" x-cloak
-                            :disabled="files.selectedPaths.length !== 1 || filesToLiveBusy"
-                            @click="filesLoadIntoLive(files.selectedPaths[0])"
-                            title="Load this FITS into the LIVE panel through the same path a camera frame takes, so the stretch sliders and the histogram can be tried on a known file."
-                            aria-label="Load into LIVE">
-                        <span class="files-icon" x-text="filesToLiveBusy ? '⏳' : '📡'"></span>
-                        <span class="files-icon-label">To LIVE</span>
-                    </button>
-                    <!-- Colour calibration on a plate-solved RGB master: PCC
-                         (APASS B-V) and SPCC (spectral integration). One file. -->
-                    <!-- WAVE-3: wavelets belonged in the workflow builder only,
-                         which is not how a planetary stack gets tuned. Same row
-                         as the other single-file tools. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="waveOpenModal(files.selectedPaths[0])"
-                            title="Wavelet layers: sharpen or soften each detail scale on its own, with a live preview. The planetary sharpening tool."
-                            aria-label="Wavelet layers">
-                        <span class="files-icon" x-text="wave.busy ? '⏳' : '〰️'"></span>
-                        <span class="files-icon-label">Wavelets</span>
-                    </button>
-                    <!-- Dust-mote removal: detect the soft circular dust shadows
-                         and divide them out with a local synthetic flat, live
-                         preview, then open the before/after comparator. One file. -->
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="dustOpenModal(files.selectedPaths[0])"
-                            title="Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview."
-                            aria-label="Dust mote removal">
-                        <span class="files-icon" x-text="dust.busy ? '⏳' : '🟤'"></span>
-                        <span class="files-icon-label">Dust motes</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="pccOpenModal(files.selectedPaths[0])"
-                            title="Photometric Color Calibration (PCC): white-balance a plate-solved RGB master from APASS star colours."
-                            aria-label="Photometric Color Calibration">
-                        <span class="files-icon" x-text="pcc.busy ? '⏳' : '🎨'"></span>
-                        <span class="files-icon-label">PCC</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            :disabled="files.selectedPaths.length !== 1"
-                            @click="spccOpenModal(files.selectedPaths[0])"
-                            title="SpectroPhotometric Color Calibration (SPCC): integrate star spectra through your sensor + filter response."
-                            aria-label="SpectroPhotometric Color Calibration">
-                        <span class="files-icon" x-text="spcc.busy ? '⏳' : '🌈'"></span>
-                        <span class="files-icon-label">SPCC</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- Remove stars (StarNet++), writes _starless + _stars,
-                         then opens the before/after comparator. One file. -->
-                    <button class="btn btn-sm btn-icon" data-tour="studio-starremoval"
-                            x-show="onnxStarnetAvailable()"
-                            :disabled="files.selectedPaths.length !== 1
-                                       || filesSelectedDir() != null
-                                       || starRemoval.busy"
-                            @click="starRemovalRunForSelection()"
-                            title="Remove stars (StarNet++): writes _starless + _stars, then shows original vs starless"
-                            aria-label="Remove stars">
-                        <span class="files-icon" x-text="starRemoval.busy ? '⏳' : '🌠'"></span>
-                        <span class="files-icon-label">Starless</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"></span>
-                    <!-- GraXpert ONNX/CLI ops: BGE / decon / denoise. -->
-                    <button class="btn btn-sm btn-icon"
-                            x-show="graxpert.status?.available
-                                   || onnxToolOffered('background-extraction')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('background-extraction')"
-                            data-tour="studio-bge"
-                            title="AI Background Extraction: remove gradients (GraXpert or Polaris model, in-browser or CLI)"
-                            aria-label="Background extraction">
-                        <span class="files-icon">🌃</span>
-                        <span class="files-icon-label">BGE</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="deconAvailable()"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('deconvolution')"
-                            data-tour="studio-decon"
-                            title="Image Sharpen / Detail: deconvolution &amp; detail enhancement (GraXpert/Polaris model or classical measured-PSF Richardson-Lucy)"
-                            aria-label="Sharpen / Detail">
-                        <span class="files-icon">🌌</span>
-                        <span class="files-icon-label">Detail</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="graxpert.status?.supportsDenoising
-                                   || onnxToolOffered('denoising')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('denoising')"
-                            data-tour="studio-denoise"
-                            title="AI Denoise: reduce noise (GraXpert or Polaris model)"
-                            aria-label="Denoise">
-                        <span class="files-icon">🫧</span>
-                        <span class="files-icon-label">Denoise</span>
-                    </button>
-                    <span class="files-actions-sep" aria-hidden="true"
-                          x-show="onnxToolOffered('halo-removal')
-                                  || onnxToolOffered('upscaling')"></span>
-                    <!-- Polaris's own models (polaris-ai): halo removal + upscale. -->
-                    <button class="btn btn-sm btn-icon"
-                            x-show="onnxToolOffered('halo-removal')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('halo-removal')"
-                            data-tour="studio-halo"
-                            title="Halo removal: remove reflection halos around bright stars (Polaris AI)"
-                            aria-label="Halo removal">
-                        <span class="files-icon">✨</span>
-                        <span class="files-icon-label">Halo</span>
-                    </button>
-                    <button class="btn btn-sm btn-icon"
-                            x-show="onnxToolOffered('upscaling')"
-                            :disabled="files.selectedPaths.length === 0"
-                            @click="graxpertOpenModal('upscaling')"
-                            data-tour="studio-upscale"
-                            title="Upscale: AI super-resolution (2× / 4×, Polaris AI)"
-                            aria-label="Upscale">
-                        <span class="files-icon">📈</span>
-                        <span class="files-icon-label">Upscale</span>
-                    </button>
-                </div>
-
-                <!-- SIRIL SCRIPTS, every ported Siril script, always, in one
-                     stable order. What differs between them is how many files
-                     they consume, and that is now shown by whether a button is
-                     enabled rather than by taking it away: a frame script needs
-                     exactly one file selected, a folder script always has a
-                     folder to work on.
-                     The bar used to swap sets with the selection, 17 buttons
-                     against 4, so every click redrew it, the horizontal
-                     scrollbar came and went, and the file list moved between
-                     the two clicks of a double-click. Replaces the even older
-                     split, where the same feature lived both in a bar inside
-                     the image viewer and in a dropdown on the file toolbar,
-                     under two different names. -->
-                <div class="files-actions files-actions-icons files-ai-toolbar files-scripts-toolbar"
+                <!-- One STUDIO tool bar. The essentials always sit on it; after
+                     them come the 4 tools this device has used most; every
+                     other tool, the Siril scripts included, is in More tools,
+                     grouped. The buttons and the menu are drawn from
+                     STUDIO_TOOLS in app.js, so a new tool is added there once.
+                     The More button sits outside the scrolling row, so the
+                     menu isn't clipped by it. -->
+                <div class="files-toolbar-one"
                      x-init="cardInit(() => loadScripts())"
-                     x-show="studioScripts().length" x-cloak>
-                    <span class="files-ai-label" aria-hidden="true">SIRIL SCRIPTS</span>
-                    <template x-for="s in studioScripts()" :key="s.path">
-                        <button class="btn btn-sm btn-icon"
-                                :disabled="scripts.busy || !scriptApplies(s)"
-                                @click="runStudioScript(s.path)"
-                                :title="scriptTitle(s)" :aria-label="s.displayName">
-                            <span class="files-icon" x-text="s.icon"></span>
-                            <span class="files-icon-label" x-text="s.displayName"></span>
+                     @click.outside="studioToolsMenuOutside($event)">
+                    <div class="files-actions files-actions-icons files-tools-bar">
+                        <template x-for="t in studioEssentialTools()" :key="t.id">
+                            <button class="btn btn-sm btn-icon"
+                                    :class="{ 'btn-primary': t.primary, 'btn-danger': t.danger }"
+                                    :disabled="!studioToolEnabled(t)"
+                                    @click="studioRunTool(t)"
+                                    :title="studioToolTitle(t)" :aria-label="t.label"
+                                    :data-tour="t.tour || null">
+                                <span class="files-icon" x-text="studioToolIcon(t)"></span>
+                                <span class="files-icon-label" x-text="t.label"></span>
+                            </button>
+                        </template>
+                        <span class="files-actions-sep" aria-hidden="true"
+                              x-show="studioSlotTools().length"></span>
+                        <template x-for="t in studioSlotTools()" :key="t.id">
+                            <button class="btn btn-sm btn-icon files-tool-slot"
+                                    :disabled="!studioToolEnabled(t)"
+                                    @click="studioRunTool(t)"
+                                    :title="studioToolTitle(t)" :aria-label="t.label">
+                                <span class="files-icon" x-text="studioToolIcon(t)"></span>
+                                <span class="files-icon-label" x-text="t.label"></span>
+                            </button>
+                        </template>
+                    </div>
+                    <div class="files-more-wrap">
+                        <button class="btn btn-sm files-more-btn"
+                                :class="files.toolsMenuOpen ? 'btn-active' : ''"
+                                @click="studioToggleToolsMenu()"
+                                :aria-expanded="files.toolsMenuOpen ? 'true' : 'false'"
+                                title="Every Studio tool, grouped. The 4 you use most also sit on the bar."
+                                aria-label="More tools">
+                            <span class="files-icon">⋯</span>
+                            <span class="files-icon-label">More tools</span>
+                            <span class="files-more-caret" aria-hidden="true">▾</span>
                         </button>
-                    </template>
+                    </div>
+                    <div class="files-more-menu" x-show="files.toolsMenuOpen" x-cloak>
+                        <template x-for="g in studioToolGroups()" :key="g.name">
+                            <div class="files-more-group"
+                                 :class="g.name === 'Siril scripts' ? 'files-more-group-wide' : ''">
+                                <div class="files-more-title" x-text="g.name"></div>
+                                <div class="files-more-items">
+                                <template x-for="t in g.tools" :key="t.id">
+                                    <button class="files-more-item"
+                                            :disabled="!studioToolEnabled(t)"
+                                            @click="studioRunTool(t, true)"
+                                            :title="studioToolTitle(t)"
+                                            :data-tour="t.tour || null">
+                                        <span class="files-more-icon" x-text="studioToolIcon(t)"></span>
+                                        <span class="files-more-label" x-text="t.label"></span>
+                                    </button>
+                                </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
                 </div>
+                <input type="file" multiple x-ref="filesUploadInput" style="display:none"
+                       @change="filesUpload($event.target.files); $event.target.value = ''">
                 </div><!-- /.files-toolbars -->
                 <div class="files-main">
 
@@ -23190,6 +22875,243 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
         </div>
     </div>
 
+    <!-- STUDIO processing wizard. One step per screen with a live preview;
+         the browser holds the stack and runs every step (js/process-wizard.js
+         and the AI pipelines), the host only plate solves and measures the
+         colour calibration. pwiz* in app.js drives it. -->
+    <div class="pwiz" x-show="pwiz.open" x-cloak
+         @keydown.escape.window="pwiz.open && !pwiz.busy && pwizClose()"
+         @resize.window="pwiz.open && pwizRender()">
+        <div class="pwiz-head">
+            <div class="pwiz-title">
+                <strong>✨ <span>Process</span></strong>
+                <span class="pwiz-file" x-text="pwiz.name" :title="pwiz.path"></span>
+            </div>
+            <div class="pwiz-steps">
+                <template x-for="(s, i) in pwizSteps()" :key="s.id">
+                    <button class="pwiz-chip"
+                            :class="{ 'is-current': i === pwiz.step, 'is-done': i <= pwiz.done && i !== pwiz.step }"
+                            :disabled="pwiz.busy || i > pwiz.done + 1"
+                            @click="pwizGo(i)">
+                        <span class="pwiz-chip-n" x-text="i + 1"></span>
+                        <span x-text="s.label"></span>
+                    </button>
+                </template>
+            </div>
+            <button class="btn btn-sm" @click="pwizClose()" :disabled="pwiz.busy"
+                    title="Close the wizard" aria-label="Close">✕</button>
+        </div>
+
+        <div class="pwiz-body">
+            <div class="pwiz-view">
+                <!-- Pinch or wheel to zoom, drag to pan when zoomed in,
+                     double tap for the whole image. -->
+                <canvas id="pwizCanvas" class="pwiz-canvas" :class="{ 'is-zoomed': pwiz.zoomed }"
+                        @pointerdown="pwizPointerDown($event)"
+                        @pointermove="pwizPointerMove($event)"
+                        @pointerup="pwizPointerUp($event)" @pointercancel="pwizPointerUp($event)"
+                        @wheel.prevent="pwizWheel($event)"></canvas>
+                <div class="pwiz-zoom">
+                    <button class="btn btn-sm" @click="pwizZoomFit()" :class="{ 'btn-active': !pwiz.zoomed }"
+                            title="Show the whole image (or double tap)">Fit</button>
+                    <button class="btn btn-sm" @click="pwizZoom100()"
+                            title="One image pixel per screen pixel">1:1</button>
+                    <span x-text="pwiz.zoomPct + '%'"></span>
+                </div>
+                <label class="pwiz-compare" x-show="!['crop', 'export'].includes(pwizStepId())">
+                    <input type="checkbox" x-model="pwiz.compare" @change="pwizRender()">
+                    <span>Compare</span>
+                </label>
+                <div class="pwiz-sides" x-show="pwiz.compare && !['crop', 'export'].includes(pwizStepId())">
+                    <span>Before</span><span>After</span>
+                </div>
+                <div class="pwiz-busy" x-show="pwiz.busy" x-cloak>
+                    <span x-text="pwiz.phase"></span>
+                    <div class="pwiz-bar" x-show="pwiz.progress != null && !onnx.dl.active">
+                        <div :style="'width:' + Math.round((pwiz.progress || 0) * 100) + '%'"></div>
+                    </div>
+                    <!-- A model that isn't on the host yet downloads first. -->
+                    <template x-if="onnx.dl.active">
+                        <div class="pwiz-col" style="width:100%">
+                            <span class="text-muted" x-text="onnx.dl.phase + ' ' + (onnx.dl.pct || 0) + '%'"></span>
+                            <div class="pwiz-bar"><div :style="'width:' + (onnx.dl.pct || 0) + '%'"></div></div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <div class="pwiz-panel">
+                <!-- Crop -->
+                <section x-show="pwizStepId() === 'crop'">
+                    <h3>Crop</h3>
+                    <p class="hint">Drag the edges of the frame to crop, or drag inside it to move it. Polaris already suggests a crop that removes the stacking borders.</p>
+                    <div class="pwiz-readout" x-text="pwiz.crop.w + ' × ' + pwiz.crop.h + ' px'"></div>
+                    <div class="pwiz-row">
+                        <button class="btn btn-sm" @click="pwizCropAuto()" :disabled="pwiz.busy"
+                                title="Find the stacking borders again">Auto</button>
+                        <button class="btn btn-sm" @click="pwizCropReset()" :disabled="pwiz.busy"
+                                title="Keep the whole frame">Full frame</button>
+                    </div>
+                </section>
+
+                <!-- AI steps: Background, Sharpen, Stars, Denoise -->
+                <section x-show="pwizIsAi()">
+                    <h3 x-text="pwizStepInfo().title"></h3>
+                    <p class="hint" x-text="pwizStepInfo().text"></p>
+                    <label class="pwiz-field">
+                        <span>Model</span>
+                        <select class="input-sm" x-model="pwiz[pwizStepId()].model"
+                                @change="pwizModelChanged()" :disabled="pwiz.busy">
+                            <template x-for="c in pwizModelChoices(pwizStepId())" :key="c.key">
+                                <option :value="c.key" x-text="c.label"
+                                        :selected="c.key === pwiz[pwizStepId()].model"></option>
+                            </template>
+                        </select>
+                    </label>
+                    <p class="hint" x-show="!pwizModelChoices(pwizStepId()).length">No model is available for this step. Skip it, or install a model in Settings.</p>
+                    <button class="btn btn-primary pwiz-run" @click="pwizRunAi()"
+                            x-show="!pwiz[pwizStepId()].ran"
+                            :disabled="pwiz.busy || !pwiz[pwizStepId()].model">Run the model</button>
+                    <div x-show="pwiz[pwizStepId()].ran">
+                        <label class="pwiz-field" x-show="pwizStepId() !== 'stars'">
+                            <span x-text="pwizStepInfo().slider"></span>
+                            <span class="pwiz-range">
+                                <input type="range" min="0" max="1" step="0.01"
+                                       x-model.number="pwiz[pwizStepId()].amount" @input="pwizRender()">
+                                <span x-text="Math.round((pwiz[pwizStepId()].amount || 0) * 100) + '%'"></span>
+                            </span>
+                        </label>
+                        <label class="pwiz-field" x-show="pwizStepId() === 'stars'">
+                            <span>Stars kept</span>
+                            <span class="pwiz-range">
+                                <input type="range" min="0" max="1" step="0.01"
+                                       x-model.number="pwiz.stars.keep" @input="pwizRender()">
+                                <span x-text="Math.round(pwiz.stars.keep * 100) + '%'"></span>
+                            </span>
+                        </label>
+                        <p class="hint">The preview follows the slider; Next applies it to the full image.</p>
+                    </div>
+                </section>
+
+                <!-- Colour -->
+                <section x-show="pwizStepId() === 'colour'">
+                    <h3>Colour</h3>
+                    <template x-if="pwiz.ch !== 3">
+                        <p class="hint">This image is mono, so there isn't any colour to calibrate. Go on to the next step.</p>
+                    </template>
+                    <template x-if="pwiz.ch === 3">
+                        <div>
+                            <p class="hint">PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.</p>
+                            <label class="pwiz-field">
+                                <span>Method</span>
+                                <select class="input-sm" x-model="pwiz.colour.mode"
+                                        @change="pwizColourModeChanged()" :disabled="pwiz.busy">
+                                    <option value="pcc">Photometric (PCC)</option>
+                                    <option value="spcc">Spectrophotometric (SPCC)</option>
+                                    <option value="bg">Background only</option>
+                                    <option value="off">Off</option>
+                                </select>
+                            </label>
+                            <div x-show="['pcc', 'spcc'].includes(pwiz.colour.mode)">
+                                <template x-if="pwiz.colour.catalog && !pwiz.colour.catalog.available">
+                                    <div>
+                                        <p class="hint">The star catalogue (APASS, about 80 MB) isn't installed on the host yet.</p>
+                                        <button class="btn btn-sm" @click="pwizDownloadCatalog()" :disabled="pwiz.busy">Download the catalogue</button>
+                                    </div>
+                                </template>
+                                <button class="btn btn-primary pwiz-run" @click="pwizColourMeasure()"
+                                        x-show="!pwiz.colour.catalog || pwiz.colour.catalog.available"
+                                        :disabled="pwiz.busy"
+                                        x-text="pwiz.colour.solved ? $t('Measure the colour') : $t('Plate solve and measure')"></button>
+                                <p class="hint" x-show="!pwiz.colour.solved">The plate solve is written into the stack's FITS header, like the Solve button does.</p>
+                                <div class="pwiz-readout" x-show="pwiz.colour.gains">
+                                    <span x-text="pwiz.colour.gains ? 'R ' + pwiz.colour.gains[0].toFixed(3) + '  G ' + pwiz.colour.gains[1].toFixed(3) + '  B ' + pwiz.colour.gains[2].toFixed(3) : ''"></span>
+                                    <span class="text-muted" x-text="pwiz.colour.info"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </section>
+
+                <!-- Stretch -->
+                <section x-show="pwizStepId() === 'stretch'">
+                    <h3>Stretch</h3>
+                    <p class="hint">Brings the faint signal up from the linear data. Brightness sets where the sky lands; shadow clipping sets how dark the darkest sky gets.</p>
+                    <label class="pwiz-field">
+                        <span>Brightness</span>
+                        <span class="pwiz-range">
+                            <input type="range" min="0.05" max="0.45" step="0.01"
+                                   x-model.number="pwiz.stretch.targetBg" @input="pwizRender()">
+                            <span x-text="Math.round(pwiz.stretch.targetBg * 100) + '%'"></span>
+                        </span>
+                    </label>
+                    <label class="pwiz-field">
+                        <span>Shadow clipping</span>
+                        <span class="pwiz-range">
+                            <input type="range" min="0.5" max="5" step="0.1"
+                                   x-model.number="pwiz.stretch.shadows" @input="pwizRender()">
+                            <span x-text="pwiz.stretch.shadows.toFixed(1) + ' σ'"></span>
+                        </span>
+                    </label>
+                    <label class="pwiz-check" x-show="pwiz.ch === 3">
+                        <input type="checkbox" x-model="pwiz.stretch.linked" @change="pwizRender()">
+                        <span>Same curve for every channel (keeps the colour balance)</span>
+                    </label>
+                </section>
+
+                <!-- Adjust -->
+                <section x-show="pwizStepId() === 'adjust'">
+                    <h3>Adjust</h3>
+                    <p class="hint">The editor's main sliders, for the final look before the export.</p>
+                    <template x-for="a in pwizAdjustSliders()" :key="a.k">
+                        <label class="pwiz-field">
+                            <span x-text="a.label"></span>
+                            <span class="pwiz-range">
+                                <input type="range" :min="a.min" :max="a.max" :step="a.step"
+                                       x-model.number="pwiz.adjust[a.k]" @input="pwizRender()">
+                                <span x-text="pwizAdjustText(a)"></span>
+                            </span>
+                        </label>
+                    </template>
+                    <button class="btn btn-sm" @click="pwizAdjustReset()" :disabled="pwiz.busy">Reset</button>
+                </section>
+
+                <!-- Export -->
+                <section x-show="pwizStepId() === 'export'">
+                    <h3>Export</h3>
+                    <p class="hint">The TIFF keeps 16 bits per channel, for Lightroom or Photoshop. The JPEG is for sharing and printing.</p>
+                    <div class="pwiz-col">
+                        <button class="btn btn-primary" @click="pwizExport('host')" :disabled="pwiz.busy">Save next to the stack (TIFF and JPEG)</button>
+                        <button class="btn" @click="pwizExport('tif')" :disabled="pwiz.busy">Download the 16-bit TIFF</button>
+                        <button class="btn" @click="pwizExport('jpg')" :disabled="pwiz.busy">Download the JPEG</button>
+                        <button class="btn" x-show="pwizCanShare()" @click="pwizExport('share')" :disabled="pwiz.busy">Share the JPEG</button>
+                    </div>
+                    <template x-if="pwiz.saved.length">
+                        <div class="pwiz-saved">
+                            <span>Saved:</span>
+                            <template x-for="s in pwiz.saved" :key="s">
+                                <code x-text="s.split(/[\\/]/).pop()" :title="s"></code>
+                            </template>
+                        </div>
+                    </template>
+                </section>
+
+                <div class="pwiz-error" x-show="pwiz.error" x-text="pwiz.error"></div>
+
+                <div class="pwiz-nav">
+                    <button class="btn" @click="pwizBack()" :disabled="pwiz.busy || pwiz.step === 0">Back</button>
+                    <span style="flex:1"></span>
+                    <button class="btn" x-show="pwizIsAi()" @click="pwizSkip()" :disabled="pwiz.busy"
+                            title="Leave the image as it is and go to the next step">Skip</button>
+                    <button class="btn btn-primary" x-show="pwizStepId() !== 'export'" @click="pwizNext()"
+                            :disabled="pwiz.busy">Next</button>
+                    <button class="btn btn-primary" x-show="pwizStepId() === 'export'" @click="pwizClose()"
+                            :disabled="pwiz.busy">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="graxpert-compare-backdrop" x-show="graxpertCompare.open"
          x-cloak
          @click.self="graxpertCloseCompare()"
@@ -26926,6 +26848,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
     <!-- Browser-side Richardson-Lucy FFT engine. Must load before app.js
          so _runBrowserRl can find window.RlBrowserDecon. -->
     <script src="/js/rl-decon.js?v=20260630-browserrl"></script>
+    <script src="/js/process-wizard.js?v=20261128-pwiz"></script>
                     <!-- The LIVE / PREVIEW / AUTORUN histogram panel, defined ONCE.
                          The three copies this replaces were identical apart from the
                          canvas id and one class, and drifted apart by hand. Each
@@ -26987,10 +26910,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261128-alpacalocation"></script>
+    <script src="/js/app.js?v=20261129-alpacalocation"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
-    <script src="/js/tour.js?v=20260728-bartour"></script>
+    <script src="/js/tour.js?v=20261128-onebar"></script>
     <!-- Touch tooltips: tap-to-reveal the "?" help icons on touch devices,
          where hover `title` tooltips never show. Self-contained; coarse-pointer
          only, so desktop hover is untouched. -->

@@ -3603,5 +3603,15 @@
   "Zoom the histogram to the data": true,
   "Zoom to fit (whole frame)": true,
   "ZWO preset gains": true,
-  "ZWO preset gains, L=": true
+  "ZWO preset gains, L=": true,
+  "Clouds hour by hour": true,
+  "Forecast model": true,
+  "Best match": true,
+  "Hour": true,
+  "Clouds": true,
+  "Mid": true,
+  "Rain": true,
+  "Dew": true,
+  "Temperature within 2 °C of the dew point": true,
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": true
 }
