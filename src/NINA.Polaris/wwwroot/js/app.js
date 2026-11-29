@@ -7881,7 +7881,7 @@ function ninaApp() {
                         docLink: 'editor.md',
                         body: [
                             'Single-select the master and click the Edit icon in the browser toolbar. The Lightroom-style editor opens as a fullscreen modal over the Studio tab: tone curves, stretch (autostretch or manual), saturation, sharpening, vignette. Every adjustment is non-destructive; the sidecar stores the recipe, the master is never overwritten.',
-                            'When happy, hit Export inside the modal: JPEG / PNG / 16-bit TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.'
+                            'When happy, hit Export inside the modal: JPEG / PNG / TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.'
                         ],
                         tip: 'ESC closes the editor. Reopen the same master later and the sliders restore exactly where you left them.'
                     }
@@ -43392,7 +43392,7 @@ function ninaApp() {
                 { type: 'denoise',  label: 'Denoise', kind: 'onnx', family: 'denoise', suffix: '_denoise',
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 } ],
                   defaults: { strength: 0.5 } },
-                { type: 'detail',   label: 'Detail / Sharpen', kind: 'onnx', family: 'detail', suffix: '_detail',
+                { type: 'detail',   label: 'Detail / Sharpen', kind: 'onnx', pipeline: 'decon', family: 'detail', suffix: '_detail',
                   // Auto measures the star FWHM per-image (server PSF extractor)
                   // and feeds it as psfPixels, so the sharpen matches the actual
                   // seeing without the user guessing.
@@ -43400,7 +43400,7 @@ function ninaApp() {
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 },
                             { k: 'psfPixels', label: 'FWHM (px)', type: 'number', min: 0.5, max: 20, step: 0.1, def: 4.0 } ],
                   defaults: { strength: 0.5, psfPixels: 4.0, auto: true } },
-                { type: 'halo',     label: 'Halo Removal', kind: 'onnx', family: 'halo', suffix: '_halo',
+                { type: 'halo',     label: 'Halo Removal', kind: 'onnx', pipeline: 'haloremoval', family: 'halo', suffix: '_halo',
                   fields: [ { k: 'strength', label: 'Strength', type: 'range', min: 0, max: 1, step: 0.05, def: 0.5 } ],
                   defaults: { strength: 0.5 } },
                 { type: 'upscale',  label: 'Upscale', kind: 'onnx', family: 'upscale', suffix: '_upscale',
@@ -43933,7 +43933,9 @@ function ninaApp() {
                             + (frac != null ? ' ' + Math.round(frac * 100) + '%' : '') });
                 },
             });
-            const result = await OnnxRegistry.runOneShot(op.family, src.pixels, src.width, src.height, opts);
+            // The pipeline name differs from the model family for Detail (the
+            // decon pipeline, family 'detail') and Halo ('haloremoval').
+            const result = await OnnxRegistry.runOneShot(op.pipeline || op.family, src.pixels, src.width, src.height, opts);
             const out = await this._onnxSaveResult(inputPath, op.suffix, result.pixels,
                 result.width, result.height, result.channels);
             if (result.background) {

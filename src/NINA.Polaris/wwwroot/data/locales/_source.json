@@ -3656,7 +3656,7 @@
   "What works on Android:": "",
   "When all frames are done": "",
   "When enabled, the FILES-tab GraXpert modal opens with": "",
-  "When happy, hit Export inside the modal: JPEG / PNG / 16-bit TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.": "",
+  "When happy, hit Export inside the modal: JPEG / PNG / TIFF, optional downscale, optional EXIF stamp. The result lands under {rig}/processed/edited/ and appears in the browser on the left next to everything else.": "",
   "When I press Start": "",
   "When ON, every log entry is also written to {LocalAppData}/NINA.Polaris/logs/ as JSONL. Files older than 7 days are cleaned up automatically.": "",
   "When on, picking a target (click on the map, search hit, or Stellarium import) smoothly pans the map to the object. Turn off if you want to keep your current framing while inspecting picks.": "",

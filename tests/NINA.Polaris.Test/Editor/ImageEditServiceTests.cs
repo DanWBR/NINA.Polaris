@@ -15,6 +15,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
+using NINA.Image.Editor;
 using NINA.Image.FileFormat.FITS;
 using NINA.Image.ImageData;
 using NINA.Polaris.Services;
@@ -134,6 +135,28 @@ public class ImageEditServiceTests {
         Assert.That(d[0], Is.EqualTo(d[3]), "R bytes coherent across pixels");
         Assert.That(d[1], Is.EqualTo(d[4]), "G bytes coherent across pixels");
         Assert.That(d[2], Is.EqualTo(d[5]), "B bytes coherent across pixels");
+    }
+
+    [Test]
+    public async Task ExportAsync_Tif_WritesARealRgbTiff() {
+        // A .tif export used to be a PNG under a .tif name, which Lightroom
+        // and Photoshop refuse or misread.
+        var path = Path.Combine(_tmpDir, "rgb-export.fits");
+        WriteFits(path, channels: 3, width: 16, height: 12,
+            fill: (plane, idx) => (ushort)(1000 + plane * 5000 + idx * 10));
+        var info = await _editor.LoadAsync(path);
+        var outPath = Path.Combine(_tmpDir, "out.tif");
+
+        var written = await _editor.ExportAsync(new ExportRequest(
+            info!.SessionId, EditParams.Defaults, Format: "tif", OutputPath: outPath));
+
+        Assert.That(written, Is.EqualTo(outPath));
+        var bytes = File.ReadAllBytes(outPath);
+        Assert.That(bytes[0], Is.EqualTo((byte)'I'));
+        Assert.That(bytes[1], Is.EqualTo((byte)'I'));
+        Assert.That(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(2)), Is.EqualTo(42));
+        // Header + a 16x12 RGB strip at one byte per sample, then the IFD.
+        Assert.That(bytes.Length, Is.GreaterThan(8 + 16 * 12 * 3));
     }
 
     // ─── helpers ─────────────────────────────────────────────────────
