@@ -5725,5 +5725,7 @@
   "Rain": "Chuva",
   "Dew": "Orvalho",
   "Temperature within 2 °C of the dew point": "Temperatura a no máximo 2 °C do ponto de orvalho",
-  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Cobertura de nuvens em %, hora a hora, do pôr do sol ao nascer do sol. O destaque indica as horas de noite astronômica. Toque ou passe o cursor sobre uma hora para ver a umidade, a diferença entre a temperatura e o ponto de orvalho e o vento."
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Cobertura de nuvens em %, hora a hora, do pôr do sol ao nascer do sol. O destaque indica as horas de noite astronômica. Toque ou passe o cursor sobre uma hora para ver a umidade, a diferença entre a temperatura e o ponto de orvalho e o vento.",
+  "High|cloud layer": "Altas",
+  "Low|cloud layer": "Baixas"
 }

@@ -12275,17 +12275,17 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                         <div class="wx-ht" :class="[c.cls, c.now ? 'now' : '']" :title="c.title"
                                              x-text="c.total == null ? '-' : c.total"></div>
                                     </template>
-                                    <div class="wx-hl">High</div>
+                                    <div class="wx-hl" data-no-i18n x-text="$t('High|cloud layer')"></div>
                                     <template x-for="c in night.cells" :key="'hi' + c.key">
-                                        <div class="wx-hb" :style="'--v:' + ((c.high || 0) / 100)" :title="'High ' + (c.high ?? '?') + '%'"></div>
+                                        <div class="wx-hb" :style="'--v:' + ((c.high || 0) / 100)" :title="$t('High|cloud layer') + ' ' + (c.high ?? '?') + '%'"></div>
                                     </template>
                                     <div class="wx-hl">Mid</div>
                                     <template x-for="c in night.cells" :key="'mi' + c.key">
-                                        <div class="wx-hb" :style="'--v:' + ((c.mid || 0) / 100)" :title="'Mid ' + (c.mid ?? '?') + '%'"></div>
+                                        <div class="wx-hb" :style="'--v:' + ((c.mid || 0) / 100)" :title="$t('Mid') + ' ' + (c.mid ?? '?') + '%'"></div>
                                     </template>
-                                    <div class="wx-hl">Low</div>
+                                    <div class="wx-hl" data-no-i18n x-text="$t('Low|cloud layer')"></div>
                                     <template x-for="c in night.cells" :key="'lo' + c.key">
-                                        <div class="wx-hb" :style="'--v:' + ((c.low || 0) / 100)" :title="'Low ' + (c.low ?? '?') + '%'"></div>
+                                        <div class="wx-hb" :style="'--v:' + ((c.low || 0) / 100)" :title="$t('Low|cloud layer') + ' ' + (c.low ?? '?') + '%'"></div>
                                     </template>
                                     <div class="wx-hl">Rain</div>
                                     <template x-for="c in night.cells" :key="'r' + c.key">
@@ -24626,7 +24626,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
     <!-- i18n runtime. Loads BEFORE Alpine (non-deferred) so window.I18N + the
          $t magic are ready when Alpine hydrates. English = identity (no fetch,
          no observer, zero overhead). See js/i18n.js. -->
-    <script src="/js/i18n.js?v=20261101-ru"></script>
+    <script src="/js/i18n.js?v=20261129-context"></script>
     <script src="/js/lib/alpine.min.js" defer></script>
     <!-- Cache buster on app.js so JS fixes propagate without users
          having to remember Ctrl+Shift+R. Bump the v= when shipping
