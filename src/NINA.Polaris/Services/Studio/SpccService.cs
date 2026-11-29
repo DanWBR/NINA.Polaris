@@ -58,7 +58,11 @@ public class SpccService {
     /// (auto = best installed). Unavailable sources degrade gracefully.</param>
     public record SpccRequest(
         string FramePath, string SensorId, string FilterSetId,
-        string WhiteRefId, string Source = "auto");
+        string WhiteRefId, string Source = "auto",
+        // Measure only: report the gains and background offsets without
+        // writing a calibrated FITS. The STUDIO processing wizard applies
+        // them itself.
+        bool CoefficientsOnly = false);
 
     public string StartJob(SpccRequest req) {
         if (req == null || string.IsNullOrWhiteSpace(req.FramePath))
@@ -121,6 +125,17 @@ public class SpccService {
             // then apply the white-balance gains.
             var offsets = ColorCalibrationMath.ComputeBgOffsets(
                 img.Data, W, H, "auto", null, zeroBackground: true);
+
+            if (req.CoefficientsOnly) {
+                _jobs[jobId] = _jobs[jobId] with {
+                    InProgress = false, Stage = "done",
+                    GainR = gains[0], GainG = gains[1], GainB = gains[2],
+                    OffsetR = offsets[0], OffsetG = offsets[1], OffsetB = offsets[2],
+                    MatchedStars = matched, Source = source,
+                    WhiteBalance = wbSummary,
+                };
+                return;
+            }
 
             _jobs[jobId] = _jobs[jobId] with { Stage = "applying" };
             int planeSize = W * H;
@@ -324,5 +339,8 @@ public record SpccProgress {
     public double GainR { get; init; }
     public double GainG { get; init; }
     public double GainB { get; init; }
+    public double OffsetR { get; init; }
+    public double OffsetG { get; init; }
+    public double OffsetB { get; init; }
     public WhiteBalanceFit.Summary? WhiteBalance { get; init; }
 }

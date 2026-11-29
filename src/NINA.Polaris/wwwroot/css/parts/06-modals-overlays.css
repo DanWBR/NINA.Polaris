@@ -2760,3 +2760,197 @@
     justify-content: center;
     padding: 8px 0 4px;
 }
+
+/* STUDIO processing wizard: a full-screen page with the step chips on top,
+   the preview on the left and the step's controls on the right. On a narrow
+   or portrait screen the controls go under the preview. */
+.pwiz {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-primary);
+    color: var(--text-primary, var(--text));
+}
+.pwiz-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+.pwiz-title { display: flex; flex-direction: column; min-width: 0; flex: 0 1 220px; }
+.pwiz-file {
+    font-size: 11px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pwiz-steps {
+    flex: 1 1 auto;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.pwiz-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-primary, var(--text));
+    font-size: 12px;
+    cursor: pointer;
+}
+.pwiz-chip:disabled { opacity: 0.45; cursor: default; }
+.pwiz-chip-n {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--bg-tertiary, rgba(255, 255, 255, 0.08));
+    font-size: 11px;
+}
+.pwiz-chip.is-done .pwiz-chip-n { background: color-mix(in srgb, var(--success, #37c871) 55%, transparent); }
+.pwiz-chip.is-current { border-color: var(--accent); }
+.pwiz-chip.is-current .pwiz-chip-n { background: var(--accent); color: #fff; }
+
+.pwiz-body { flex: 1 1 auto; display: flex; min-height: 0; }
+.pwiz-view {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    background: #000;
+}
+.pwiz-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    /* The wizard handles pinch and pan itself. */
+    touch-action: none;
+    cursor: crosshair;
+}
+.pwiz-canvas.is-zoomed { cursor: grab; }
+.pwiz-canvas.is-zoomed:active { cursor: grabbing; }
+.pwiz-zoom {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 4px 3px 4px;
+    border-radius: 999px;
+    background: rgba(8, 12, 22, 0.75);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+.pwiz-zoom > span { min-width: 42px; text-align: right; padding-right: 6px; }
+.pwiz-compare {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(8, 12, 22, 0.75);
+    font-size: 12px;
+}
+.pwiz-sides {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.7);
+}
+.pwiz-busy {
+    position: absolute;
+    inset: auto 50% 50% auto;
+    transform: translate(50%, 50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-width: 260px;
+    padding: 14px 18px;
+    border-radius: 10px;
+    background: rgba(8, 12, 22, 0.85);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    text-align: center;
+}
+.pwiz-bar { width: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); }
+.pwiz-bar > div { height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.2s; }
+
+.pwiz-panel {
+    flex: 0 0 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    overflow-y: auto;
+    border-left: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+.pwiz-panel h3 { margin: 0 0 6px; font-size: 16px; }
+.pwiz-panel .hint { margin: 0 0 8px; font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.pwiz-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 12px; }
+.pwiz-field > span:first-child { color: var(--text-secondary, var(--text-muted)); }
+.pwiz-field select { width: 100%; }
+.pwiz-range { display: flex; align-items: center; gap: 8px; }
+.pwiz-range input[type="range"] { flex: 1 1 auto; min-width: 0; }
+.pwiz-range > span:last-child { flex: 0 0 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.pwiz-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+.pwiz-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.pwiz-col { display: flex; flex-direction: column; gap: 6px; }
+.pwiz-run { width: 100%; margin: 4px 0 10px; }
+.pwiz-readout {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 6px 0 10px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.pwiz-saved { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+.pwiz-error {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--danger, #e66);
+    color: var(--danger, #e66);
+    font-size: 12px;
+}
+.pwiz-nav {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+@media (max-width: 900px), (orientation: portrait) {
+    .pwiz-body { flex-direction: column; }
+    .pwiz-view { flex: 1 1 55%; min-height: 200px; }
+    .pwiz-panel { flex: 0 1 45%; border-left: none; border-top: 1px solid var(--border); }
+    .pwiz-title { flex-basis: auto; max-width: 30vw; }
+}
