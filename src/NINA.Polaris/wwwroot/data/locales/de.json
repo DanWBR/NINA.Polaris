@@ -5715,5 +5715,15 @@
   "This browser cannot share files": "Dieser Browser kann keine Dateien teilen",
   "Save {name}": "{name} speichern",
   "Show the whole image (or double tap)": "Ganzes Bild zeigen (oder doppelt tippen)",
-  "One image pixel per screen pixel": "Ein Bildpixel pro Bildschirmpixel"
+  "One image pixel per screen pixel": "Ein Bildpixel pro Bildschirmpixel",
+  "Clouds hour by hour": "Wolken Stunde für Stunde",
+  "Forecast model": "Vorhersagemodell",
+  "Best match": "Beste Übereinstimmung",
+  "Hour": "Stunde",
+  "Clouds": "Wolken",
+  "Mid": "Mittel",
+  "Rain": "Regen",
+  "Dew": "Tau",
+  "Temperature within 2 °C of the dew point": "Temperatur weniger als 2 °C über dem Taupunkt",
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Bewölkung in %, Stunde für Stunde von Sonnenuntergang bis Sonnenaufgang; die hervorgehobenen Stunden sind astronomische Nacht. Tippen Sie auf eine Stunde oder fahren Sie mit der Maus darüber, um Luftfeuchtigkeit, Taupunktabstand und Wind zu sehen."
 }
