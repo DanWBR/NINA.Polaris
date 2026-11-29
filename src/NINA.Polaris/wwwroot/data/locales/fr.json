@@ -5723,5 +5723,7 @@
   "Rain": "Pluie",
   "Dew": "Rosée",
   "Temperature within 2 °C of the dew point": "Température à moins de 2 °C du point de rosée",
-  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Couverture nuageuse en %, heure par heure du coucher au lever du soleil ; les heures en surbrillance sont la nuit astronomique. Touchez ou survolez une heure pour voir l'humidité, l'écart au point de rosée et le vent."
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Couverture nuageuse en %, heure par heure du coucher au lever du soleil ; les heures en surbrillance sont la nuit astronomique. Touchez ou survolez une heure pour voir l'humidité, l'écart au point de rosée et le vent.",
+  "High|cloud layer": "Hauts",
+  "Low|cloud layer": "Bas"
 }

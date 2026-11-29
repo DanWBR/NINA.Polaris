@@ -5723,5 +5723,7 @@
   "Rain": "Lluvia",
   "Dew": "Rocío",
   "Temperature within 2 °C of the dew point": "Temperatura a menos de 2 °C del punto de rocío",
-  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Nubosidad en %, hora a hora desde la puesta hasta la salida del sol; las horas resaltadas son de noche astronómica. Toca o pasa el cursor sobre una hora para ver la humedad, la diferencia con el punto de rocío y el viento."
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Nubosidad en %, hora a hora desde la puesta hasta la salida del sol; las horas resaltadas son de noche astronómica. Toca o pasa el cursor sobre una hora para ver la humedad, la diferencia con el punto de rocío y el viento.",
+  "High|cloud layer": "Altas",
+  "Low|cloud layer": "Bajas"
 }

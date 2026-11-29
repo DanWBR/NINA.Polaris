@@ -50,10 +50,18 @@
     // Public translate-with-interpolation. For JS-built strings:
     //   t('Focus done in {s}s', { s: 5 })
     // Falls back to the (interpolated) source string when untranslated.
+    //
+    // When the same English word needs two translations, the key can carry a
+    // lowercase context after a "|": t('High|cloud layer') looks up that whole
+    // key, and if it isn't translated, it shows "High". Plain "High" stays
+    // free for the editor sliders, where Portuguese wants "Máximo".
+    var CONTEXT = /^(.+)\|[a-z][a-z ]*$/;
     function t(src, vars) {
         if (src == null) return src;
         var hit = catalog[norm(src)];
-        var out = (hit != null && hit !== '') ? hit : String(src);
+        var out = String(src);
+        if (hit != null && hit !== '') out = hit;
+        else { var m = CONTEXT.exec(out); if (m) out = m[1]; }
         if (vars) {
             out = out.replace(/\{(\w+)\}/g, function (m, k) {
                 return Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m;

@@ -5349,5 +5349,7 @@
   "This browser cannot share files": "",
   "Save {name}": "",
   "Show the whole image (or double tap)": "",
-  "One image pixel per screen pixel": ""
+  "One image pixel per screen pixel": "",
+  "High|cloud layer": "",
+  "Low|cloud layer": ""
 }

@@ -6041,5 +6041,7 @@
   "This browser cannot share files": "Этот браузер не умеет делиться файлами",
   "Save {name}": "Сохранить {name}",
   "Show the whole image (or double tap)": "Показать всё изображение (или коснитесь дважды)",
-  "One image pixel per screen pixel": "Один пиксель изображения на пиксель экрана"
+  "One image pixel per screen pixel": "Один пиксель изображения на пиксель экрана",
+  "High|cloud layer": "Верхние",
+  "Low|cloud layer": "Нижние"
 }
