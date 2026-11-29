@@ -5713,5 +5713,15 @@
   "This browser cannot share files": "Este navegador no puede compartir archivos",
   "Save {name}": "Guardar {name}",
   "Show the whole image (or double tap)": "Mostrar la imagen completa (o toca dos veces)",
-  "One image pixel per screen pixel": "Un píxel de la imagen por píxel de pantalla"
+  "One image pixel per screen pixel": "Un píxel de la imagen por píxel de pantalla",
+  "Clouds hour by hour": "Nubes hora a hora",
+  "Forecast model": "Modelo de previsión",
+  "Best match": "Mejor opción",
+  "Hour": "Hora",
+  "Clouds": "Nubes",
+  "Mid": "Medias",
+  "Rain": "Lluvia",
+  "Dew": "Rocío",
+  "Temperature within 2 °C of the dew point": "Temperatura a menos de 2 °C del punto de rocío",
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Nubosidad en %, hora a hora desde la puesta hasta la salida del sol; las horas resaltadas son de noche astronómica. Toca o pasa el cursor sobre una hora para ver la humedad, la diferencia con el punto de rocío y el viento."
 }
