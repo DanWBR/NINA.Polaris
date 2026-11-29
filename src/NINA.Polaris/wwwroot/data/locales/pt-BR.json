@@ -5713,5 +5713,15 @@
   "This browser cannot share files": "Este navegador não consegue compartilhar arquivos",
   "Save {name}": "Salvar {name}",
   "Show the whole image (or double tap)": "Mostrar a imagem inteira (ou toque duas vezes)",
-  "One image pixel per screen pixel": "Um pixel da imagem por pixel da tela"
+  "One image pixel per screen pixel": "Um pixel da imagem por pixel da tela",
+  "Clouds hour by hour": "Nuvens hora a hora",
+  "Forecast model": "Modelo de previsão",
+  "Best match": "Melhor opção",
+  "Hour": "Hora",
+  "Clouds": "Nuvens",
+  "Mid": "Médias",
+  "Rain": "Chuva",
+  "Dew": "Orvalho",
+  "Temperature within 2 °C of the dew point": "Temperatura a no máximo 2 °C do ponto de orvalho",
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Cobertura de nuvens em %, hora a hora, do pôr do sol ao nascer do sol. O destaque indica as horas de noite astronômica. Toque ou passe o cursor sobre uma hora para ver a umidade, a diferença entre a temperatura e o ponto de orvalho e o vento."
 }
