@@ -100,6 +100,152 @@ const TONIGHT_PAGE = 30;
 // Offline world map state (outline rings, canvas, pointers); see mapPickOpen.
 const WM = { land: null, lakes: null, cities: [], citiesBox: null, handlers: [] };
 
+// STUDIO tool bar. Every tool the explorer offers, in one list, so the single
+// bar and the More tools menu are drawn from the same definitions.
+//   essential: always on the bar, in this order.
+//   group:     the More tools column a non-essential tool sits in.
+//   offered:   false hides the tool everywhere (an AI model that isn't offered).
+//   enabled:   false greys it out; the title says what it needs.
+// Every function receives the Alpine component. Labels and titles are the
+// English catalog keys, so the i18n observer translates them as rendered.
+const STUDIO_TOOL_GROUPS = ['File', 'Selection', 'Processing', 'Colour and cleanup', 'AI'];
+// The bar's 4 extra slots before the operator has used anything.
+const STUDIO_DEFAULT_SLOTS = ['bge', 'denoise', 'starless', 'crop'];
+const STUDIO_SLOT_COUNT = 4;
+const STUDIO_USAGE_KEY = 'polaris-studio-tool-usage';
+const _sel = (a) => a.files.selectedPaths.length;
+const _oneFile = (a) => _sel(a) === 1 && a.filesSelectedDir() == null;
+const _twoFiles = (a) => _sel(a) === 2 && !a.filesSelectionHasDir();
+const STUDIO_TOOLS = [
+    // ── Essentials ──
+    { id: 'root', essential: true, primary: true, label: 'Studio root', icon: '⭐',
+      title: (a) => a.filesSelectedDir() ? 'Set the selected folder as the Studio scan root' : 'Set the current folder as the Studio scan root',
+      run: (a) => a.filesSetStudioRoot() },
+    { id: 'upload', essential: true, label: 'Upload', icon: '⬆',
+      title: 'Upload files from your device',
+      run: (a) => a.$refs.filesUploadInput?.click() },
+    { id: 'download', essential: true, label: 'Download', icon: '⬇',
+      title: 'Download selected (single file or ZIP for multiple)',
+      enabled: (a) => _sel(a) > 0, run: (a) => a.filesDownload() },
+    { id: 'view', essential: true, label: 'View', icon: '👁️',
+      title: 'View: open the selected image in the viewer (or double-click the row)',
+      enabled: (a) => _sel(a) === 1 && !a.filesSelectedDir(), run: (a) => a.filesViewSelected() },
+    { id: 'edit', essential: true, label: 'Edit', icon: '🎨', tour: 'studio-editor',
+      title: 'Open this file in the Lightroom-style editor',
+      enabled: _oneFile, run: (a) => a.filesOpenInEditor() },
+    { id: 'solve', essential: true, label: 'Solve',
+      icon: (a) => a.filesSolveBusy ? '⏳' : '🎯',
+      title: (a) => a.filesSolveBusy ? 'Plate solve in progress...' : 'Plate solve: identify RA/Dec/rotation from this FITS',
+      enabled: (a) => _oneFile(a) && !a.filesSolveBusy,
+      run: (a) => a.filesOpenSolveModal(a.files.selectedPaths[0]) },
+    { id: 'delete', essential: true, danger: true, label: 'Delete', icon: '🗑',
+      title: 'Delete selected (asks for confirmation)',
+      enabled: (a) => _sel(a) > 0, run: (a) => a.filesDelete() },
+
+    // ── File ──
+    { id: 'mkdir', group: 'File', label: 'New folder', icon: '+',
+      title: 'New folder', run: (a) => a.filesMkdir() },
+    { id: 'share', group: 'File', label: 'Share', icon: '↪',
+      title: 'Share the selected file. A FITS is shared as the rendered image, so it opens anywhere.',
+      enabled: (a) => a.filesCanShare(), run: (a) => a.filesShareSelected() },
+    { id: 'cloud', group: 'File', label: 'Send to cloud', icon: '☁',
+      title: 'Upload the selected folder to the storage target. The local copy stays.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.filesSendToCloud() },
+    { id: 'copy', group: 'File', label: 'Copy', icon: '📋',
+      title: 'Copy selected to clipboard', enabled: (a) => _sel(a) > 0, run: (a) => a.filesCopy() },
+    { id: 'cut', group: 'File', label: 'Cut', icon: '✂',
+      title: 'Cut selected to clipboard', enabled: (a) => _sel(a) > 0, run: (a) => a.filesCut() },
+    { id: 'paste', group: 'File', label: 'Paste', icon: '📥',
+      title: 'Paste clipboard contents into the current folder',
+      enabled: (a) => !!a.files.clipboard, run: (a) => a.filesPaste() },
+    { id: 'rename', group: 'File', label: 'Rename', icon: '✏',
+      title: 'Rename selected file or folder', enabled: (a) => _sel(a) === 1, run: (a) => a.filesRename() },
+    { id: 'batch', group: 'File', label: 'Batch rename', icon: '🏷',
+      title: 'Batch rename selected files from FITS header fields',
+      enabled: (a) => _sel(a) >= 1, run: (a) => a.batchRenameOpen() },
+
+    // ── Selection ──
+    { id: 'selectall', group: 'Selection', label: 'Select all', icon: '☑️',
+      title: 'Select all files in this folder (folders excluded)',
+      enabled: (a) => a.files.entries.some(e => !e.isDirectory), run: (a) => a.filesSelectAllFiles() },
+    { id: 'invert', group: 'Selection', label: 'Invert', icon: '🔀',
+      title: "Invert selection: select the files that aren't selected, deselect the rest",
+      enabled: (a) => a.files.entries.some(e => !e.isDirectory), run: (a) => a.filesInvertSelection() },
+    { id: 'compare', group: 'Selection', label: 'Compare', icon: '↔',
+      title: 'Compare the two selected files in a before/after viewer',
+      enabled: _twoFiles, run: (a) => a.filesCompareSelected() },
+
+    // ── Processing ──
+    { id: 'blend', group: 'Processing', label: 'Blend', icon: '🎚️',
+      title: 'Image Blend: recombine two images (e.g. starless + stars) with independent stretch + Screen blend',
+      enabled: _twoFiles, run: (a) => a.blendOpenForSelection() },
+    { id: 'crop', group: 'Processing', label: 'Crop', icon: '⌗',
+      title: 'Crop a rectangle from this image (saves as _crop.fits)',
+      enabled: _oneFile, run: (a) => a.cropOpenForFile(a.files.selectedPaths[0]) },
+    { id: 'analyze', group: 'Processing', label: 'Analyze', icon: '🔬',
+      title: 'Analyze tilt & aberrations in this image',
+      enabled: _oneFile, run: (a) => a.analyzeOpenForFile(a.files.selectedPaths[0]) },
+    { id: 'wavelets', group: 'Processing', label: 'Wavelets',
+      icon: (a) => a.wave.busy ? '⏳' : '〰️',
+      title: 'Wavelet layers: sharpen or soften each detail scale on its own, with a live preview. The planetary sharpening tool.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.waveOpenModal(a.files.selectedPaths[0]) },
+    { id: 'tolive', group: 'Processing', label: 'To LIVE',
+      icon: (a) => a.filesToLiveBusy ? '⏳' : '📡',
+      title: 'Load this FITS into the LIVE panel through the same path a camera frame takes, so the stretch sliders and the histogram can be tried on a known file.',
+      offered: (a) => !!a.debugTools,
+      enabled: (a) => _sel(a) === 1 && !a.filesToLiveBusy, run: (a) => a.filesLoadIntoLive(a.files.selectedPaths[0]) },
+
+    // ── Colour and cleanup ──
+    { id: 'starfix', group: 'Colour and cleanup', label: 'Star fix',
+      icon: (a) => a.starColor.busy ? '⏳' : '🔘',
+      title: 'Star colour repair (SVBony debayer fringe). Select one OSC frame; run before BGE.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.starColorOpenModal(a.files.selectedPaths[0]) },
+    { id: 'violet', group: 'Colour and cleanup', label: 'Violet halo',
+      icon: (a) => a.violetHalo.busy ? '⏳' : '🟣',
+      title: 'Violet halo: removes the out-of-focus violet skirt an ED doublet leaves around bright stars. Select one OSC frame.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.violetHaloOpenModal(a.files.selectedPaths[0]) },
+    { id: 'dust', group: 'Colour and cleanup', label: 'Dust motes',
+      icon: (a) => a.dust.busy ? '⏳' : '🟤',
+      title: 'Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.dustOpenModal(a.files.selectedPaths[0]) },
+    { id: 'pcc', group: 'Colour and cleanup', label: 'PCC',
+      icon: (a) => a.pcc.busy ? '⏳' : '🎨',
+      title: 'Photometric Color Calibration (PCC): white-balance a plate-solved RGB master from APASS star colours.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.pccOpenModal(a.files.selectedPaths[0]) },
+    { id: 'spcc', group: 'Colour and cleanup', label: 'SPCC',
+      icon: (a) => a.spcc.busy ? '⏳' : '🌈',
+      title: 'SpectroPhotometric Color Calibration (SPCC): integrate star spectra through your sensor + filter response.',
+      enabled: (a) => _sel(a) === 1, run: (a) => a.spccOpenModal(a.files.selectedPaths[0]) },
+
+    // ── AI ──
+    { id: 'starless', group: 'AI', label: 'Starless', tour: 'studio-starremoval',
+      icon: (a) => a.starRemoval.busy ? '⏳' : '🌠',
+      title: 'Remove stars (StarNet++): writes _starless + _stars, then shows original vs starless',
+      offered: (a) => a.onnxStarnetAvailable(),
+      enabled: (a) => _oneFile(a) && !a.starRemoval.busy, run: (a) => a.starRemovalRunForSelection() },
+    { id: 'bge', group: 'AI', label: 'BGE', icon: '🌃', tour: 'studio-bge',
+      title: 'AI Background Extraction: remove gradients (GraXpert or Polaris model, in-browser or CLI)',
+      offered: (a) => !!a.graxpert.status?.available || a.onnxToolOffered('background-extraction'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('background-extraction') },
+    { id: 'detail', group: 'AI', label: 'Detail', icon: '🌌', tour: 'studio-decon',
+      title: 'Image Sharpen / Detail: deconvolution & detail enhancement (GraXpert/Polaris model or classical measured-PSF Richardson-Lucy)',
+      offered: (a) => a.deconAvailable(),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('deconvolution') },
+    { id: 'denoise', group: 'AI', label: 'Denoise', icon: '🫧', tour: 'studio-denoise',
+      title: 'AI Denoise: reduce noise (GraXpert or Polaris model)',
+      offered: (a) => !!a.graxpert.status?.supportsDenoising || a.onnxToolOffered('denoising'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('denoising') },
+    { id: 'halo', group: 'AI', label: 'Halo', icon: '✨', tour: 'studio-halo',
+      title: 'Halo removal: remove reflection halos around bright stars (Polaris AI)',
+      offered: (a) => a.onnxToolOffered('halo-removal'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('halo-removal') },
+    { id: 'upscale', group: 'AI', label: 'Upscale', icon: '📈', tour: 'studio-upscale',
+      title: 'Upscale: AI super-resolution (2× / 4×, Polaris AI)',
+      offered: (a) => a.onnxToolOffered('upscaling'),
+      enabled: (a) => _sel(a) > 0, run: (a) => a.graxpertOpenModal('upscaling') },
+];
+const STUDIO_TOOL_BY_ID = Object.fromEntries(STUDIO_TOOLS.map(t => [t.id, t]));
+
 function ninaApp() {
     return {
         tab: 'home',
@@ -3011,7 +3157,11 @@ function ninaApp() {
             clipboard: null,
             loading: false,
             error: '',
-            preview: { open: false, path: '', name: '', kind: '', textContent: null }
+            preview: { open: false, path: '', name: '', kind: '', textContent: null },
+            // Tool ids in bar order: the first offered STUDIO_SLOT_COUNT of
+            // them fill the bar's extra slots (see _studioRankTools).
+            toolRank: [],
+            toolsMenuOpen: false
         },
         // Reusable host-side Save/Open file dialog. Browses the HOST filesystem
         // via /api/files/* so it works on every client (phone/Firefox/http) and
@@ -17353,6 +17503,111 @@ function ninaApp() {
             return this.scripts.list || [];
         },
 
+        // ─── STUDIO tool bar: essentials + most used + More tools ──────────
+        // One bar. The essentials sit there always; after them come the
+        // STUDIO_SLOT_COUNT tools this device has used most; everything else,
+        // the Siril scripts included, is in the More tools menu, grouped.
+
+        // A Siril script as a tool, so the menu and the slots treat it like
+        // any other entry.
+        _studioScriptTool(s) {
+            return {
+                id: 'script:' + s.path, group: 'Siril scripts', label: s.displayName,
+                icon: s.icon || '📜', script: true,
+                title: (a) => a.scriptTitle(s),
+                enabled: (a) => !a.scripts.busy && a.scriptApplies(s),
+                run: (a) => a.runStudioScript(s.path)
+            };
+        },
+        _studioTool(id) {
+            if (STUDIO_TOOL_BY_ID[id]) return STUDIO_TOOL_BY_ID[id];
+            if (typeof id === 'string' && id.startsWith('script:')) {
+                const s = this.studioScripts().find(x => 'script:' + x.path === id);
+                return s ? this._studioScriptTool(s) : null;
+            }
+            return null;
+        },
+        studioToolOffered(t) { return !t.offered || !!t.offered(this); },
+        studioToolEnabled(t) { return !t.enabled || !!t.enabled(this); },
+        studioToolIcon(t) { return typeof t.icon === 'function' ? t.icon(this) : t.icon; },
+        studioToolTitle(t) {
+            const v = typeof t.title === 'function' ? t.title(this) : t.title;
+            return v || t.label;
+        },
+        studioEssentialTools() { return STUDIO_TOOLS.filter(t => t.essential); },
+        studioSlotTools() {
+            const out = [];
+            for (const id of this.files.toolRank) {
+                const t = this._studioTool(id);
+                if (t && this.studioToolOffered(t)) out.push(t);
+                if (out.length >= STUDIO_SLOT_COUNT) break;
+            }
+            return out;
+        },
+        // The More tools menu: every non-essential tool, grouped, in a fixed
+        // order. Tools already in a slot stay listed, so the menu never changes
+        // with how the device has been used.
+        studioToolGroups() {
+            const groups = STUDIO_TOOL_GROUPS.map(name => ({
+                name,
+                tools: STUDIO_TOOLS.filter(t => t.group === name && this.studioToolOffered(t))
+            }));
+            const scripts = this.studioScripts().map(s => this._studioScriptTool(s));
+            if (scripts.length) groups.push({ name: 'Siril scripts', tools: scripts });
+            return groups.filter(g => g.tools.length);
+        },
+        studioRunTool(t, fromMenu = false) {
+            if (!t || !this.studioToolEnabled(t)) return;
+            this.files.toolsMenuOpen = false;
+            this._studioCountUse(t.id);
+            t.run(this);
+            // Re-rank only after a pick from the menu. A click on a bar button
+            // never re-ranks, so the button can't move from under the pointer.
+            if (fromMenu) this._studioRankTools();
+        },
+        studioToggleToolsMenu() {
+            this.files.toolsMenuOpen = !this.files.toolsMenuOpen;
+        },
+        // Clicks inside the guided tour don't close the menu: the tour opens it
+        // to point at a tool in it, and its Next button is outside the menu.
+        studioToolsMenuOutside(ev) {
+            if (ev?.target?.closest?.('.tour-overlay, .tour-tip')) return;
+            this.files.toolsMenuOpen = false;
+        },
+        _studioUsage() {
+            try { return JSON.parse(localStorage.getItem(STUDIO_USAGE_KEY) || '{}') || {}; }
+            catch { return {}; }
+        },
+        _studioCountUse(id) {
+            const u = this._studioUsage();
+            u[id] = (u[id] || 0) + 1;
+            try { localStorage.setItem(STUDIO_USAGE_KEY, JSON.stringify(u)); } catch { /* private mode */ }
+        },
+        // Order the non-essential tools for the slots: most used first, then
+        // the default slots, then the rest in menu order. When a new tool
+        // enters the top, it takes the slot of the one that left, and the
+        // others keep their places.
+        _studioRankTools() {
+            const usage = this._studioUsage();
+            const base = [
+                ...STUDIO_DEFAULT_SLOTS,
+                ...STUDIO_TOOLS.filter(t => !t.essential && !STUDIO_DEFAULT_SLOTS.includes(t.id)).map(t => t.id),
+                ...Object.keys(usage).filter(id => id.startsWith('script:'))
+            ];
+            const order = new Map(base.map((id, i) => [id, i]));
+            const ranked = base
+                .filter(id => !STUDIO_TOOL_BY_ID[id]?.essential)
+                .sort((x, y) => (usage[y] || 0) - (usage[x] || 0) || order.get(x) - order.get(y));
+            const top = ranked.slice(0, STUDIO_SLOT_COUNT);
+            const prev = (this.files.toolRank || []).slice(0, STUDIO_SLOT_COUNT);
+            const kept = prev.map(id => top.includes(id) ? id : null);
+            const incoming = top.filter(id => !kept.includes(id));
+            const slots = kept.map(id => id ?? incoming.shift() ?? null).filter(Boolean);
+            slots.push(...incoming);
+            this.files.toolRank = [...slots, ...ranked.filter(id => !slots.includes(id))];
+        },
+
+
         // Whether a script can run against the CURRENT selection. Only frame
         // scripts have a real constraint: they consume one frame, so they need
         // exactly one selected. Folder scripts always have a folder to work on,
@@ -20942,6 +21197,7 @@ function ninaApp() {
         // cd to either the persisted cwd, the current Studio root, or
         // the first root as a last resort.
         async filesInit() {
+            this._studioRankTools();
             try {
                 this.files.roots = await this.apiGet('/api/files/roots');
             } catch (e) {

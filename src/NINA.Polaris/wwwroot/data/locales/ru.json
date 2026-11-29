@@ -5965,5 +5965,11 @@
   "Sweeping, point {n}": "Проход, точка {n}",
   "Focused at {pos}, {pct}% sharper than at the start.": "Сфокусировано на {pos}, на {pct}% резче, чем в начале.",
   "Focused at {pos}.": "Сфокусировано на {pos}.",
-  "Autofocus failed: {err}": "Автофокус не удался: {err}"
+  "Autofocus failed: {err}": "Автофокус не удался: {err}",
+  "More tools": "Другие инструменты",
+  "Every Studio tool, grouped. The 4 you use most also sit on the bar.": "Все инструменты Studio по группам. 4 самых используемых также стоят на панели.",
+  "File": "Файл",
+  "Selection": "Выделение",
+  "Processing": "Обработка",
+  "Colour and cleanup": "Цвет и очистка"
 }

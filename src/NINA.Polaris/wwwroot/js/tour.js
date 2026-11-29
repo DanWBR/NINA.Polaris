@@ -117,49 +117,49 @@
                 target: '[data-tour="studio-stack"]', placement: 'left',
                 title: 'Stacking',
                 body: 'Drop your lights (and calibration frames) into the Stack workspace and integrate them into a single master: building masters, calibrating, and combining channels into RGB/LRGB.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = false; }
             },
             {
                 target: '[data-tour="studio-starremoval"]', placement: 'bottom',
                 title: 'Star removal',
                 body: 'Split the master into a starless image + a stars-only image (StarNet, in the browser): the basis for star reduction and processing the nebula separately.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-halo"]', placement: 'bottom', skipIfMissing: true,
                 title: 'Halo removal',
                 body: 'Reflection halos around the brightest stars, the rings a filter or corrector leaves behind. Runs on the same frames as star removal and is easiest to judge right after it.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-bge"]', placement: 'bottom',
                 title: 'Background extraction (BGE)',
                 body: 'Remove light-pollution gradients and uneven background with GraXpert, for a flat, neutral sky.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-denoise"]', placement: 'bottom',
                 title: 'Denoise',
                 body: 'Knock down noise with the GraXpert AI denoiser while preserving faint detail.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-decon"]', placement: 'bottom',
                 title: 'Deconvolution',
                 body: 'Sharpen stars and structure with GraXpert deconvolution, recovering detail softened by seeing and optics.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-upscale"]', placement: 'bottom', skipIfMissing: true,
                 title: 'Upscale',
                 body: 'AI super-resolution at 2x or 4x. Last of the pixel-level steps, because it wants the sharpest, cleanest input you can hand it: denoise and deconvolve first, enlarge after.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = true; }
             },
             {
                 target: '[data-tour="studio-editor"]', placement: 'bottom',
                 title: 'Image editor',
                 body: 'Open the Lightroom-style editor for the final touches: stretch, curves, colour calibration, crop, and export.',
-                before: function (a) { a.tab = 'files'; }
+                before: function (a) { a.tab = 'files'; if (a.files) a.files.toolsMenuOpen = false; }
             },
             {
                 target: '[data-tour="nav-help"]', placement: 'right',
