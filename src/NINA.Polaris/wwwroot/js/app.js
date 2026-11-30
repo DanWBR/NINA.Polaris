@@ -36448,53 +36448,164 @@ function ninaApp() {
         },
 
         // Press-and-hold auto-repeat for the focus nudge buttons (« ‹ › »
-        // in FOCUS + PREVIEW). Each tick accumulates into focusSliderTarget
-        // for immediate slider feedback (no per-tick API call); a single
-        // absolute move is sent on release, so holding ramps focus quickly
-        // without spamming the focuser endpoint. A single tap = one nudge.
-        startFocusNudgeRepeat(delta) {
-            this.stopFocusNudgeRepeat();
-            this._focusNudgePending = false;
-            this._focusNudgeTick(delta);
-            this._focusNudgeTimer = setTimeout(() => {
-                this._focusNudgeInterval = setInterval(() => this._focusNudgeTick(delta), 80);
-            }, 400);
+        // in FOCUS, PREVIEW, VIDEO and the basic screen).
+        //
+        // A press sends one relative move of `delta` steps straight away.
+        // Held past 400 ms, it keeps sending `delta`-sized moves back to back
+        // until released, so the motor really moves while the button is down
+        // and the readout follows it. Each move is posted with wait:true and
+        // the server answers only once the motor has stopped, which paces the
+        // repeat at whatever speed the focuser manages, with no status polling
+        // and no "already moving" rejections. Releasing stops the repeat; the
+        // move in flight finishes (at most one step), and Stop aborts that too.
+        //
+        // (This used to accumulate into the jog slider's target and send one
+        // absolute move on release. The slider is gone, so a held button showed
+        // nothing and then jumped the whole accumulated distance on release.)
+        //
+        // Taps made while a move is running are queued and summed rather than
+        // dropped, so four quick taps on › still come to four steps.
+        _focusNudgeState() {
+            if (!this._focusNudge) {
+                this._focusNudge = {
+                    gen: 0,            // bumped by Stop; a pump from an older gen quits
+                    queued: 0,         // signed steps still to send
+                    running: false,    // a pump loop is active
+                    held: false,       // a button is down
+                    repeating: false,  // ...and has been held past the repeat delay
+                    delta: 0,          // step size of the held button
+                    holdTimer: null,
+                    listening: false,
+                };
+                this._focusNudgeRelease = () => this.stopFocusNudgeRepeat();
+                this._focusNudgeHidden = () => { if (document.hidden) this.stopFocusNudgeRepeat(); };
+            }
+            return this._focusNudge;
         },
 
-        _focusNudgeTick(delta) {
-            if (this.focusMoving) return;
-            const base = this.focusSliderDirty ? this.focusSliderTarget : this.focusPosition;
-            let p = (base | 0) + delta;
-            p = this.focusMaxPosition > 0
-                ? Math.min(this.focusMaxPosition, Math.max(0, p))
-                : Math.max(0, p);
-            this.focusSliderTarget = p;
-            this.focusSliderDirty = true;
-            this._focusNudgePending = true;
+        startFocusNudgeRepeat(delta) {
+            delta = delta | 0;
+            if (!delta) return;
+            const n = this._focusNudgeState();
+            this.stopFocusNudgeRepeat();
+            // A press in the other direction replaces whatever is still queued.
+            if (n.queued && Math.sign(n.queued) !== Math.sign(delta)) n.queued = 0;
+            n.queued += delta;
+            n.held = true;
+            n.repeating = false;
+            n.delta = delta;
+            n.holdTimer = setTimeout(() => {
+                n.holdTimer = null;
+                if (!n.held) return;
+                n.repeating = true;
+                this._focusNudgePump();
+            }, 400);
+            // The release is also caught at window level: the button's own
+            // pointerup never arrives if the button is disabled or re-rendered
+            // mid-hold, and a missed release would jog the focuser until Stop.
+            if (!n.listening) {
+                window.addEventListener('pointerup', this._focusNudgeRelease, true);
+                window.addEventListener('pointercancel', this._focusNudgeRelease, true);
+                window.addEventListener('blur', this._focusNudgeRelease);
+                document.addEventListener('visibilitychange', this._focusNudgeHidden);
+                n.listening = true;
+            }
+            this._focusNudgePump();
         },
 
         stopFocusNudgeRepeat() {
-            if (this._focusNudgeTimer) { clearTimeout(this._focusNudgeTimer); this._focusNudgeTimer = null; }
-            if (this._focusNudgeInterval) { clearInterval(this._focusNudgeInterval); this._focusNudgeInterval = null; }
-            if (this._focusNudgePending) {
-                this._focusNudgePending = false;
-                this.focusMoveTo(this.focusSliderTarget);
-                this.focusSliderDirty = false;
+            const n = this._focusNudge;
+            if (!n) return;
+            n.held = false;
+            n.repeating = false;
+            if (n.holdTimer) { clearTimeout(n.holdTimer); n.holdTimer = null; }
+            if (n.listening) {
+                window.removeEventListener('pointerup', this._focusNudgeRelease, true);
+                window.removeEventListener('pointercancel', this._focusNudgeRelease, true);
+                window.removeEventListener('blur', this._focusNudgeRelease);
+                document.removeEventListener('visibilitychange', this._focusNudgeHidden);
+                n.listening = false;
+            }
+            // Anything still queued (a tap made during a move) still goes out.
+        },
+
+        // Drop the hold, the queue and any in-flight loop. Used by Stop.
+        _focusNudgeCancel() {
+            const n = this._focusNudge;
+            if (!n) return;
+            this.stopFocusNudgeRepeat();
+            n.queued = 0;
+            n.gen++;
+        },
+
+        _focusNudgeAtLimit(delta) {
+            const p = Number(this.focusPosition);
+            if (!Number.isFinite(p)) return false;
+            if (delta < 0) return p <= 0;
+            return this.focusMaxPosition > 0 && p >= this.focusMaxPosition;
+        },
+
+        async _focusNudgePump() {
+            const n = this._focusNudgeState();
+            if (n.running) return;
+            n.running = true;
+            const gen = n.gen;
+            const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+            let busyRetries = 0;
+            try {
+                while (gen === n.gen) {
+                    if (!n.queued) {
+                        if (!n.repeating || this._focusNudgeAtLimit(n.delta)) break;
+                        n.queued = n.delta;
+                    }
+                    const steps = n.queued;
+                    n.queued = 0;
+                    const t0 = Date.now();
+                    try {
+                        const r = await this.apiPostJson(`${this._focuserApiBase()}/move/relative`,
+                            { steps, wait: true }, { timeout: 65000 });
+                        busyRetries = 0;
+                        if (gen !== n.gen) break;
+                        if (r && Number.isFinite(r.position)) this.focusPosition = r.position;
+                    } catch (e) {
+                        if (gen !== n.gen) break;
+                        const msg = ((e && (e.body || e.message)) || '').toString();
+                        // Another move (the goto box, autofocus) is running.
+                        // Keep the steps and try again once it has had a
+                        // moment, unless the press has since turned around.
+                        if (/already moving/i.test(msg) && ++busyRetries <= 40) {
+                            if (!n.queued || Math.sign(n.queued) === Math.sign(steps)) n.queued += steps;
+                            await sleep(250);
+                            continue;
+                        }
+                        n.queued = 0;
+                        this.stopFocusNudgeRepeat();
+                        this.toastFail('Focus move failed', e);
+                        break;
+                    }
+                    // Floor between requests, so a move that returns at once
+                    // (e.g. already at the end of travel) cannot spin.
+                    const dt = Date.now() - t0;
+                    if (dt < 100) await sleep(100 - dt);
+                }
+            } finally {
+                n.running = false;
+                // Stop was pressed while a request was in flight and a new
+                // press has queued work since: this loop quit on the old gen,
+                // so start a fresh one for the new press.
+                if (gen !== n.gen && (n.queued || n.repeating)) this._focusNudgePump();
             }
         },
 
         // Stop the focuser, from any panel that shows focus controls.
         //
-        // Cancelling the nudge machinery FIRST is the part that matters: the
-        // hold-to-repeat buttons accumulate into focusSliderTarget and commit
-        // one absolute move on release, so aborting the motor while a commit
-        // is still pending would stop it and then immediately send it off
-        // again. Goes to whichever motor the panel's source switch selects
-        // (main / aux / guide), like every other focus action.
+        // Cancelling the nudge machinery FIRST is the part that matters: a
+        // held or queued nudge would otherwise send the next step as soon as
+        // the abort stopped the motor. Goes to whichever motor the panel's
+        // source switch selects (main / aux / guide), like every other focus
+        // action.
         async focusAbort() {
-            if (this._focusNudgeTimer) { clearTimeout(this._focusNudgeTimer); this._focusNudgeTimer = null; }
-            if (this._focusNudgeInterval) { clearInterval(this._focusNudgeInterval); this._focusNudgeInterval = null; }
-            this._focusNudgePending = false;
+            this._focusNudgeCancel();
             this.focusSliderDirty = false;
             try {
                 await this.apiPost(`${this._focuserApiBase()}/abort`);

@@ -317,11 +317,10 @@ public static class GuiderEndpoints {
         });
 
         group.MapPost("/focuser/move/relative", async (EquipmentManager equip,
-                FocuserEndpoints.MoveRelativeRequest request) => {
+                FocuserEndpoints.MoveRelativeRequest request, CancellationToken ct) => {
             if (equip.GuideFocuser == null)
                 return Results.BadRequest(new { error = "No guide focuser selected" });
-            await equip.GuideFocuser.MoveRelativeAsync(request.Steps);
-            return Results.Ok(new { status = "moving", steps = request.Steps });
+            return await FocuserEndpoints.MoveRelativeAsync(equip.GuideFocuser, request, ct);
         });
 
         group.MapPost("/focuser/abort", async (EquipmentManager equip) => {
