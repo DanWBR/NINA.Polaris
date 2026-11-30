@@ -5301,7 +5301,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "",
   "Reduces the noise and keeps the faint detail.": "",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "",
   "Photometric (PCC)": "",
   "Spectrophotometric (SPCC)": "",
   "Background only": "",
@@ -5351,5 +5351,8 @@
   "Show the whole image (or double tap)": "",
   "One image pixel per screen pixel": "",
   "High|cloud layer": "",
-  "Low|cloud layer": ""
+  "Low|cloud layer": "",
+  "Automatic (from the stars)": "",
+  "Automatic until you measure": "",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": ""
 }

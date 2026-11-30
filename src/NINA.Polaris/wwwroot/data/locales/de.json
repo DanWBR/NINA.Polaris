@@ -5665,7 +5665,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "Entfernt die Sterne per KI und setzt den gewählten Anteil wieder ein, damit der Nebel hervortritt.",
   "Reduces the noise and keeps the faint detail.": "Reduziert das Rauschen und erhält schwache Details.",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "Dieses Bild ist mono, es gibt also keine Farbe zu kalibrieren. Gehen Sie zum nächsten Schritt.",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "PCC und SPCC messen die Sterne gegen einen Katalog und setzen den Weißabgleich; beide brauchen ein Plate Solving, das Polaris auf dem Host ausführt. Nur Hintergrund macht den Himmel neutral.",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "Automatisch setzt den Weißabgleich anhand der Sterne im Bild und macht den Himmel neutral. PCC und SPCC messen die Sterne stattdessen an einem Katalog; beide brauchen eine Astrometrie, die Polaris auf dem Host ausführt, und bis Sie messen, nutzt die Vorschau den automatischen Abgleich. Nur Hintergrund macht den Himmel neutral und lässt die Farbbalance unverändert.",
   "Photometric (PCC)": "Photometrisch (PCC)",
   "Spectrophotometric (SPCC)": "Spektrophotometrisch (SPCC)",
   "Background only": "Nur Hintergrund",
@@ -5725,5 +5725,8 @@
   "Temperature within 2 °C of the dew point": "Temperatur weniger als 2 °C über dem Taupunkt",
   "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Bewölkung in %, Stunde für Stunde von Sonnenuntergang bis Sonnenaufgang; die hervorgehobenen Stunden sind astronomische Nacht. Tippen Sie auf eine Stunde oder fahren Sie mit der Maus darüber, um Luftfeuchtigkeit, Taupunktabstand und Wind zu sehen.",
   "High|cloud layer": "Hoch",
-  "Low|cloud layer": "Tief"
+  "Low|cloud layer": "Tief",
+  "Automatic (from the stars)": "Automatisch (anhand der Sterne)",
+  "Automatic until you measure": "Automatisch, bis Sie messen",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "Das Bild hat nicht genug Sterne für den automatischen Abgleich, daher bleibt die Farbe unverändert. Versuchen Sie PCC oder SPCC."
 }

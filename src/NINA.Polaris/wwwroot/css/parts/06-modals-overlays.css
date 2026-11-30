@@ -2822,6 +2822,9 @@
 }
 .pwiz-chip.is-done .pwiz-chip-n { background: color-mix(in srgb, var(--success, #37c871) 55%, transparent); }
 .pwiz-chip.is-current { border-color: var(--accent); }
+/* A skipped step: done, but it left the image as it was. */
+.pwiz-chip.is-skipped .pwiz-chip-n { background: transparent; border: 1px dashed var(--text-muted); }
+.pwiz-chip.is-skipped > span:last-child { text-decoration: line-through; opacity: 0.7; }
 .pwiz-chip.is-current .pwiz-chip-n { background: var(--accent); color: #fff; }
 
 .pwiz-body { flex: 1 1 auto; display: flex; min-height: 0; }

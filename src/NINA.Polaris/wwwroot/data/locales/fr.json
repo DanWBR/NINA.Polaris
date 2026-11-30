@@ -5665,7 +5665,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "Retire les étoiles par IA et remet la part que vous choisissez, pour faire ressortir la nébuleuse.",
   "Reduces the noise and keeps the faint detail.": "Réduit le bruit et garde le détail faible.",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "Cette image est mono, il n'y a donc pas de couleur à calibrer. Passez à l'étape suivante.",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "PCC et SPCC mesurent les étoiles par rapport à un catalogue et règlent la balance des blancs ; les deux ont besoin d'une résolution astrométrique, que Polaris lance sur l'hôte. Fond seul rend le ciel neutre.",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "Automatique règle la balance des blancs d'après les étoiles de l'image et neutralise le ciel. PCC et SPCC mesurent les étoiles par rapport à un catalogue ; les deux demandent une résolution astrométrique, que Polaris lance sur l'hôte, et tant que vous ne mesurez pas, l'aperçu utilise la balance automatique. Fond seulement neutralise le ciel et laisse la balance des couleurs telle quelle.",
   "Photometric (PCC)": "Photométrique (PCC)",
   "Spectrophotometric (SPCC)": "Spectrophotométrique (SPCC)",
   "Background only": "Fond seul",
@@ -5725,5 +5725,8 @@
   "Temperature within 2 °C of the dew point": "Température à moins de 2 °C du point de rosée",
   "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Couverture nuageuse en %, heure par heure du coucher au lever du soleil ; les heures en surbrillance sont la nuit astronomique. Touchez ou survolez une heure pour voir l'humidité, l'écart au point de rosée et le vent.",
   "High|cloud layer": "Hauts",
-  "Low|cloud layer": "Bas"
+  "Low|cloud layer": "Bas",
+  "Automatic (from the stars)": "Automatique (par les étoiles)",
+  "Automatic until you measure": "Automatique jusqu'à la mesure",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "L'image n'a pas assez d'étoiles pour la balance automatique, donc la couleur reste telle quelle. Essayez PCC ou SPCC."
 }

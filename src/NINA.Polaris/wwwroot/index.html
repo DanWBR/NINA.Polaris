@@ -47,7 +47,7 @@
     <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261128-onebar">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261127-skyrotcard">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
-    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261128-pwiz">
+    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261129-skip">
     <link rel="stylesheet" href="/css/parts/07-guide-editor.css?v=20261119-pmfiles">
     <link rel="stylesheet" href="/css/parts/08-plan-misc.css?v=20261119-modalscroll">
     <link rel="stylesheet" href="/css/parts/09-mobile.css?v=20260801-hscroll">
@@ -23177,7 +23177,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
             <div class="pwiz-steps">
                 <template x-for="(s, i) in pwizSteps()" :key="s.id">
                     <button class="pwiz-chip"
-                            :class="{ 'is-current': i === pwiz.step, 'is-done': i <= pwiz.done && i !== pwiz.step }"
+                            :class="{ 'is-current': i === pwiz.step, 'is-done': i <= pwiz.done && i !== pwiz.step, 'is-skipped': pwiz.skipped[i] && i <= pwiz.done }"
+                            :title="pwiz.skipped[i] && i <= pwiz.done ? $t('Skipped') : ''"
                             :disabled="pwiz.busy || i > pwiz.done + 1"
                             @click="pwizGo(i)">
                         <span class="pwiz-chip-n" x-text="i + 1"></span>
@@ -23288,11 +23289,12 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                     </template>
                     <template x-if="pwiz.ch === 3">
                         <div>
-                            <p class="hint">PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.</p>
+                            <p class="hint">Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.</p>
                             <label class="pwiz-field">
                                 <span>Method</span>
                                 <select class="input-sm" x-model="pwiz.colour.mode"
                                         @change="pwizColourModeChanged()" :disabled="pwiz.busy">
+                                    <option value="auto">Automatic (from the stars)</option>
                                     <option value="pcc">Photometric (PCC)</option>
                                     <option value="spcc">Spectrophotometric (SPCC)</option>
                                     <option value="bg">Background only</option>
@@ -23311,10 +23313,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                                         :disabled="pwiz.busy"
                                         x-text="pwiz.colour.solved ? $t('Measure the colour') : $t('Plate solve and measure')"></button>
                                 <p class="hint" x-show="!pwiz.colour.solved">The plate solve is written into the stack's FITS header, like the Solve button does.</p>
-                                <div class="pwiz-readout" x-show="pwiz.colour.gains">
-                                    <span x-text="pwiz.colour.gains ? 'R ' + pwiz.colour.gains[0].toFixed(3) + '  G ' + pwiz.colour.gains[1].toFixed(3) + '  B ' + pwiz.colour.gains[2].toFixed(3) : ''"></span>
-                                    <span class="text-muted" x-text="pwiz.colour.info"></span>
-                                </div>
+                            </div>
+                            <p class="hint" x-show="!pwiz.colour.applied && !['bg', 'off'].includes(pwiz.colour.mode)">There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.</p>
+                            <div class="pwiz-readout" x-show="pwiz.colour.applied">
+                                <span x-text="pwiz.colour.applied ? 'R ' + pwiz.colour.applied[0].toFixed(3) + '  G ' + pwiz.colour.applied[1].toFixed(3) + '  B ' + pwiz.colour.applied[2].toFixed(3) : ''"></span>
+                                <span class="text-muted" x-text="['pcc', 'spcc'].includes(pwiz.colour.mode) && !pwiz.colour.gains ? $t('Automatic until you measure') : pwiz.colour.info"></span>
                             </div>
                         </div>
                     </template>
@@ -23388,7 +23391,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 <div class="pwiz-nav">
                     <button class="btn" @click="pwizBack()" :disabled="pwiz.busy || pwiz.step === 0">Back</button>
                     <span style="flex:1"></span>
-                    <button class="btn" x-show="pwizIsAi()" @click="pwizSkip()" :disabled="pwiz.busy"
+                    <button class="btn" x-show="pwizStepId() !== 'export'" @click="pwizSkip()" :disabled="pwiz.busy"
                             title="Leave the image as it is and go to the next step">Skip</button>
                     <button class="btn btn-primary" x-show="pwizStepId() !== 'export'" @click="pwizNext()"
                             :disabled="pwiz.busy">Next</button>
@@ -27135,7 +27138,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
     <!-- Browser-side Richardson-Lucy FFT engine. Must load before app.js
          so _runBrowserRl can find window.RlBrowserDecon. -->
     <script src="/js/rl-decon.js?v=20260630-browserrl"></script>
-    <script src="/js/process-wizard.js?v=20261128-pwiz"></script>
+    <script src="/js/process-wizard.js?v=20261129-autowb3"></script>
                     <!-- The LIVE / PREVIEW / AUTORUN histogram panel, defined ONCE.
                          The three copies this replaces were identical apart from the
                          canvas id and one class, and drifted apart by hand. Each
@@ -27197,7 +27200,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261129-alpacalocation"></script>
+    <script src="/js/app.js?v=20261129-skip"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
     <script src="/js/tour.js?v=20261128-onebar"></script>

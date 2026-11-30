@@ -5665,7 +5665,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "Remove as estrelas com IA e devolve a parte que você escolher, para a nebulosa se destacar.",
   "Reduces the noise and keeps the faint detail.": "Reduz o ruído e preserva o detalhe fraco.",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "Esta imagem é mono, então não há cor para calibrar. Siga para a próxima etapa.",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "PCC e SPCC medem as estrelas contra um catálogo e definem o balanço de branco; os dois precisam de um plate solve, que o Polaris roda no host. Só o fundo deixa o céu neutro.",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "O automático define o balanço de branco pelas estrelas da imagem e deixa o céu neutro. PCC e SPCC medem as estrelas contra um catálogo; os dois precisam de um plate solve, que o Polaris roda no host, e enquanto você não mede, a prévia usa o balanço automático. Só o fundo deixa o céu neutro e mantém o balanço de cor como está.",
   "Photometric (PCC)": "Fotométrica (PCC)",
   "Spectrophotometric (SPCC)": "Espectrofotométrica (SPCC)",
   "Background only": "Só o fundo",
@@ -5725,5 +5725,8 @@
   "Temperature within 2 °C of the dew point": "Temperatura a no máximo 2 °C do ponto de orvalho",
   "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Cobertura de nuvens em %, hora a hora, do pôr do sol ao nascer do sol. O destaque indica as horas de noite astronômica. Toque ou passe o cursor sobre uma hora para ver a umidade, a diferença entre a temperatura e o ponto de orvalho e o vento.",
   "High|cloud layer": "Altas",
-  "Low|cloud layer": "Baixas"
+  "Low|cloud layer": "Baixas",
+  "Automatic (from the stars)": "Automático (pelas estrelas)",
+  "Automatic until you measure": "Automático até você medir",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "A imagem não tem estrelas suficientes para o balanço automático, então a cor fica como está. Experimente PCC ou SPCC."
 }
