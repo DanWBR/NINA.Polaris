@@ -97,6 +97,11 @@ const EXPOSURE_PRESETS_ALL = [
 const CATALOGUE_VERSION = '20260912';
 // Tonight's Best cards added to the page at a time.
 const TONIGHT_PAGE = 30;
+
+// How long the page waits for /api/platesolve/solve-file. The server's
+// ladder can take several minutes when it has to search the whole sky
+// with a narrow field, and the Cancel button stops it sooner.
+const PLATESOLVE_FILE_TIMEOUT_MS = 15 * 60 * 1000;
 // Offline world map state (outline rings, canvas, pointers); see mapPickOpen.
 const WM = { land: null, lakes: null, cities: [], citiesBox: null, handlers: [] };
 
@@ -18264,7 +18269,7 @@ function ninaApp() {
             const ok = await this._pwizBusy(this._t('Plate solving'), async () => {
                 if (!c.solved) {
                     const r = await this.apiPost('/api/platesolve/solve-file',
-                        { path, writeWcsHeaders: true }, { timeout: 180000 });
+                        { path, writeWcsHeaders: true }, { timeout: PLATESOLVE_FILE_TIMEOUT_MS });
                     const j = await r.json();
                     if (!j || !j.success) throw new Error(j?.error || this._t('The plate solve failed'));
                     c.solved = true;
@@ -31340,8 +31345,9 @@ function ninaApp() {
                 if (Number.isFinite(m.radiusDeg) && m.radiusDeg > 0)
                     opts.searchRadiusDeg = m.radiusDeg;
             } else {
-                // Blind: explicit wide radius, no coordinate hint.
-                opts.searchRadiusDeg = 180;
+                // Blind: no position from anywhere, including the FITS header
+                // and the mount. The server picks the radius.
+                opts.blind = true;
             }
             const path = m.path;
             m.open = false;
@@ -31377,6 +31383,7 @@ function ninaApp() {
             this._filesSolveAbort = ac;
             try {
                 const body = { path };
+                if (opts?.blind) body.blind = true;
                 // Explicit hints from the options modal take priority.
                 if (opts && Number.isFinite(opts.hintRa)) body.hintRa = opts.hintRa;
                 if (opts && Number.isFinite(opts.hintDec)) body.hintDec = opts.hintDec;
@@ -31384,19 +31391,20 @@ function ninaApp() {
                     body.searchRadiusDeg = opts.searchRadiusDeg;
                 // If no explicit hint, fall back to mount pointing
                 // (the server also tries the FITS header on its own).
-                if (body.hintRa === undefined && this.mount?.connected
+                if (!body.blind && body.hintRa === undefined && this.mount?.connected
                         && Number.isFinite(this.mount.ra)
                         && Number.isFinite(this.mount.dec)) {
                     body.hintRa = this.mount.ra;
                     body.hintDec = this.mount.dec;
                 }
-                // Plate solving on a Pi can take well over the default 15s
-                // apiFetch timeout (4K frame, wide search radius), so the
-                // client was aborting the request mid-solve (HTTP 499 /
-                // AbortError). Give it 180s, comfortably above the server's
-                // own PlateSolve:TimeoutSeconds (120s default).
+                // The server runs a ladder of solves: hinted, then the whole
+                // sky (up to PlateSolve:WholeSkyTimeoutSeconds, 300 s), then
+                // hinted again at a coarser downsample, then the blind
+                // fallback. The page must outlast all of it, or it reports a
+                // timeout while the server is still on its way to a solution.
+                // The Cancel button stops it sooner.
                 const resp = await this.apiPost(
-                    '/api/platesolve/solve-file', body, { timeout: 180000, signal: ac.signal });
+                    '/api/platesolve/solve-file', body, { timeout: PLATESOLVE_FILE_TIMEOUT_MS, signal: ac.signal });
                 const r = await resp.json();
                 this.filesSolveResult = r || { success: false, error: 'No response' };
                 if (this.filesSolveResult.success) {

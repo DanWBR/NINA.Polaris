@@ -761,6 +761,7 @@ public static class PlateSolveEndpoints {
                 EquipmentManager equip,
                 ProfileService profiles,
                 ILogger<PlateSolveStatusMarker> logger,
+                IConfiguration config,
                 CancellationToken ct) => {
             if (string.IsNullOrWhiteSpace(request.Path))
                 return Results.BadRequest(new { error = "Path is required." });
@@ -783,15 +784,20 @@ public static class PlateSolveEndpoints {
                 fitsHeaders = FITSReader.ReadHeadersOnly(hdrFs);
             } catch { /* non-FITS or unreadable, proceed with other hints */ }
 
-            double? hintRa = request.HintRa;
-            double? hintDec = request.HintDec;
+            // A blind solve takes no position at all: neither from the request,
+            // nor from the header, nor from the mount. The header position is
+            // where the mount THOUGHT it pointed when the frame was taken, and
+            // on a mount that wasn't synced yet it can be tens of degrees off.
+            bool blindSolve = request.Blind == true;
+            double? hintRa = blindSolve ? null : request.HintRa;
+            double? hintDec = blindSolve ? null : request.HintDec;
 
             // Priority 1: explicit hint from the request body
             // Priority 2: RA/DEC from the FITS header (original
             //   pointing when the frame was captured)
             // Priority 3: current mount position (if connected)
             // Priority 4: no hint (ASTAP blind-solves, slower)
-            if (!hintRa.HasValue && fitsHeaders != null) {
+            if (!blindSolve && !hintRa.HasValue && fitsHeaders != null) {
                 if (fitsHeaders.TryGetValue("RA", out var raCard)
                         && double.TryParse(raCard.Value,
                             System.Globalization.NumberStyles.Float,
@@ -801,7 +807,7 @@ public static class PlateSolveEndpoints {
                     hintRa = raVal / 15.0;
                 }
             }
-            if (!hintDec.HasValue && fitsHeaders != null) {
+            if (!blindSolve && !hintDec.HasValue && fitsHeaders != null) {
                 if (fitsHeaders.TryGetValue("DEC", out var decCard)
                         && double.TryParse(decCard.Value,
                             System.Globalization.NumberStyles.Float,
@@ -810,7 +816,7 @@ public static class PlateSolveEndpoints {
                     hintDec = decVal;
                 }
             }
-            if (!hintRa.HasValue || !hintDec.HasValue) {
+            if (!blindSolve && (!hintRa.HasValue || !hintDec.HasValue)) {
                 var tel = equip.Telescope;
                 if (tel != null && tel.IsConnected
                         && !double.IsNaN(tel.RightAscension)
@@ -899,11 +905,16 @@ public static class PlateSolveEndpoints {
                     HintDec = hintDec,
                     FovDeg = fovDeg,
                     ScaleArcsecPerPixel = scaleArcsec,
-                    SearchRadiusDeg = request.SearchRadiusDeg ?? profiles.Active.PlateSolveSearchRadiusDeg
+                    SearchRadiusDeg = blindSolve ? 180
+                        : request.SearchRadiusDeg ?? profiles.Active.PlateSolveSearchRadiusDeg,
+                    Blind = blindSolve,
+                    // Nobody is waiting on a mount here, so a whole-sky search
+                    // may take minutes instead of being cut at the hinted limit.
+                    WholeSkyTimeoutSeconds = config.GetValue("PlateSolve:WholeSkyTimeoutSeconds", 300)
                 };
                 logger.LogInformation(
-                    "FILES plate solve: {Path} hint RA={Ra} Dec={Dec} fov={Fov:F2}° scale={Scale:F2}\"/px radius={Rad}°",
-                    request.Path, hintRa, hintDec, fovDeg, scaleArcsec, options.SearchRadiusDeg);
+                    "FILES plate solve: {Path} hint RA={Ra} Dec={Dec} fov={Fov:F2}° scale={Scale:F2}\"/px radius={Rad}° blind={Blind}",
+                    request.Path, hintRa, hintDec, fovDeg, scaleArcsec, options.SearchRadiusDeg, blindSolve);
 
                 progress.Begin("FILES", ct);
                 PlateSolveResult result;
@@ -1135,7 +1146,8 @@ public static class PlateSolveEndpoints {
         double? HintRa = null,
         double? HintDec = null,
         double? SearchRadiusDeg = null,
-        bool? WriteWcsHeaders = null);
+        bool? WriteWcsHeaders = null,
+        bool? Blind = null);
 
     /// <summary>PUT body for <c>/api/platesolve/config</c>. Every field is
     /// optional; null leaves the corresponding setting unchanged. Empty string
