@@ -82,11 +82,21 @@ public class AstapSolver : IPlateSolver {
                         || options.FovDeg > 0;
         if (!hadHints || ct.IsCancellationRequested) return result;
 
+        // If the first run already searched the whole sky and ran out of time,
+        // the blind run would search the same sky from the same start, only
+        // without the scale, so it would run out of time too.
+        if (result.TimedOut && IsWholeSky(options)) {
+            result.Error = $"{DisplayName} timed out while searching the whole sky. "
+                + "Give a position hint (target name or coordinates), or install Asterion for blind solves.";
+            return result;
+        }
+
         var blind = new PlateSolveOptions {
             SearchRadiusDeg = 0,   // omit -ra/-spd/-r (search the whole sky)
             FovDeg = 0,            // omit -fov; don't trust a possibly-wrong scale
             Downsample = options.Downsample,
-            ScaleArcsecPerPixel = options.ScaleArcsecPerPixel
+            ScaleArcsecPerPixel = options.ScaleArcsecPerPixel,
+            WholeSkyTimeoutSeconds = options.WholeSkyTimeoutSeconds
         };
         _logger.LogInformation("ASTAP hinted solve failed; retrying blind (no position/FOV hint)");
         try { onLog?.Invoke("== hinted solve failed; retrying ASTAP blind (auto position) =="); } catch { }
@@ -119,7 +129,8 @@ public class AstapSolver : IPlateSolver {
                 SearchRadiusDeg = options.SearchRadiusDeg, FovDeg = options.FovDeg,
                 ScaleArcsecPerPixel = options.ScaleArcsecPerPixel,
                 Downsample = escalatedZ,
-                DownsampleIsExplicit = true
+                DownsampleIsExplicit = true,
+                WholeSkyTimeoutSeconds = options.WholeSkyTimeoutSeconds
             };
             _logger.LogInformation(
                 "ASTAP blind solve failed too; retrying hinted at -z {Z} ({Why})", escalatedZ,
@@ -159,9 +170,9 @@ public class AstapSolver : IPlateSolver {
         try {
             ct.ThrowIfCancellationRequested();
             using var proc = StartSolverProcess(args);
-            var timeout = TimeSpan.FromSeconds(_config.GetValue("PlateSolve:TimeoutSeconds", 120));
+            var timeout = RunTimeout(options);
             var run = await RunAstapProcessAsync(proc, timeout, ct);
-            if (run.TimedOut) return PlateSolveResult.Failed(DisplayName + " timed out");
+            if (run.TimedOut) return TimedOutResult(timeout);
             var stdout = run.Stdout;
             var stderr = run.Stderr;
 
@@ -220,6 +231,28 @@ public class AstapSolver : IPlateSolver {
         var p = new Process { StartInfo = psi };
         p.Start();
         return p;
+    }
+
+    /// <summary>True when a run with these options searches the whole sky: it
+    /// either has no position (ASTAP then starts from the FITS header) or a
+    /// radius that already covers everything.</summary>
+    internal static bool IsWholeSky(PlateSolveOptions o) =>
+        !(o.HintRa.HasValue && o.HintDec.HasValue && o.SearchRadiusDeg > 0) || o.SearchRadiusDeg >= 180;
+
+    /// <summary>The time limit for one run. A whole-sky run gets the caller's
+    /// longer limit when it set one, because with a field of a degree or two
+    /// ASTAP can need minutes to spiral out to a far-off position.</summary>
+    internal TimeSpan RunTimeout(PlateSolveOptions o) {
+        var seconds = _config.GetValue("PlateSolve:TimeoutSeconds", 120);
+        if (IsWholeSky(o) && o.WholeSkyTimeoutSeconds is int whole && whole > seconds)
+            seconds = whole;
+        return TimeSpan.FromSeconds(seconds);
+    }
+
+    private PlateSolveResult TimedOutResult(TimeSpan timeout) {
+        var r = PlateSolveResult.Failed($"{DisplayName} timed out after {timeout.TotalSeconds:0} s");
+        r.TimedOut = true;
+        return r;
     }
 
     private sealed record AstapProcessResult(string Stdout, string Stderr, bool TimedOut);
@@ -831,10 +864,9 @@ public class AstapSolver : IPlateSolver {
             try {
                 ct.ThrowIfCancellationRequested();
                 using var proc = StartSolverProcess(args);
-                var timeout = TimeSpan.FromSeconds(
-                    _config.GetValue("PlateSolve:TimeoutSeconds", 120));
+                var timeout = RunTimeout(options);
                 var run = await RunAstapProcessAsync(proc, timeout, ct);
-                if (run.TimedOut) return PlateSolveResult.Failed(DisplayName + " timed out");
+                if (run.TimedOut) return TimedOutResult(timeout);
                 var stdout = run.Stdout;
                 var stderr = run.Stderr;
 

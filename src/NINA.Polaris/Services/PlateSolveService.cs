@@ -124,6 +124,14 @@ public class PlateSolveService {
     public async Task<PlateSolveResult> SolveAsync(string fitsPath, PlateSolveOptions options,
             CancellationToken ct = default, Action<string>? onLog = null) {
         var primary = PrimarySolver;
+        // A blind solve goes to Asterion when it is installed: it doesn't need
+        // a starting position, while ASTAP spirals out from the one in the
+        // FITS header and can take minutes when that position is wrong.
+        if (options.Blind && primary is AstapSolver && primary is not AsterionSolver
+                && _solvers.TryGetValue("asterion", out var blindFirst) && blindFirst.IsAvailable) {
+            _logger.LogInformation("Blind solve: trying Asterion before {Name}", primary.DisplayName);
+            primary = blindFirst;
+        }
         string? primaryError = null;
         if (primary.IsAvailable) {
             try { onLog?.Invoke($"== {primary.DisplayName} =="); } catch { }
@@ -195,6 +203,15 @@ public class PlateSolveOptions {
     }
 
     internal CaptureWcsContext? CaptureContext { get; set; }
+    /// <summary>The operator asked for a blind solve: the caller passes no
+    /// position, and the dispatcher tries Asterion first when it is installed,
+    /// because ASTAP can only spiral out from wherever it starts.</summary>
+    public bool Blind { get; set; }
+    /// <summary>Time limit in seconds for one solver run that searches the whole
+    /// sky (no position, or a radius of 180°). Null keeps
+    /// <c>PlateSolve:TimeoutSeconds</c>, which is sized for a hinted search;
+    /// with a narrow field a whole-sky spiral can need several minutes.</summary>
+    public int? WholeSkyTimeoutSeconds { get; set; }
     public double? HintRa { get; set; }
     public double? HintDec { get; set; }
     public double SearchRadiusDeg { get; set; } = 30;
@@ -244,6 +261,10 @@ public class PlateSolveResult {
     /// <summary>Raw solver process output (stdout + stderr), surfaced to the UI
     /// so the operator can see what the backend did. Null when not captured.</summary>
     public string? Output { get; set; }
+
+    /// <summary>True when the solver was stopped by its time limit instead of
+    /// finishing its search.</summary>
+    public bool TimedOut { get; set; }
 
     public static PlateSolveResult Failed(string error) =>
         new() { Success = false, Error = error };
