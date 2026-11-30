@@ -5733,7 +5733,7 @@
   "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "A imagem não tem estrelas suficientes para o balanço automático, então a cor fica como está. Experimente PCC ou SPCC.",
   "Dust mote removal": "Remoção de manchas de poeira",
   "Dust motes": "Manchas de poeira",
-  "Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.": "Localize as sombras circulares difusas da poeira no céu e corrija-as por divisão, usando o céu ao redor como referência. Veja o resultado na prévia em tempo real.",
+  "Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.": "Manchas de poeira: localize as sombras circulares difusas da poeira no céu e corrija-as por divisão, usando o céu ao redor como referência. Veja o resultado na prévia em tempo real.",
   "Analysing...": "Analisando...",
   "Sensitivity": "Sensibilidade",
   "Min size": "Tamanho mínimo",
