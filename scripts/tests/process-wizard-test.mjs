@@ -9,6 +9,8 @@
 //   * auto crop finds the stacking borders, and crop copies every plane
 //   * the AI slider blend clamps into 16 bits instead of wrapping around
 //   * background neutralisation lands every channel's sky on one level
+//   * the automatic white balance makes the stars of an unbalanced
+//     one-shot-colour stack white, and doesn't claim a balance without stars
 //   * the auto stretch puts the median on the target background
 //   * the adjustments are the identity at their defaults
 //   * the TIFF is a 16-bit interleaved RGB baseline TIFF
@@ -79,6 +81,52 @@ console.log('colour: background neutralisation');
     near(out.px[1], out.px[2 * n + 1], 1e-6, 'sky R equals B');
     const g = P.colourParams(img, [1.2, 2.0, 0.8]).gain;
     eq(g.map(v => +v.toFixed(3)), [0.6, 1, 0.4], 'gains are taken relative to green');
+    eq([P.colourParams(img, null).balanced, P.colourParams(img, [1, 1, 1]).balanced], [false, true],
+       'only a white balance counts as balanced');
+}
+
+console.log('colour: automatic white balance');
+{
+    // A one-shot-colour stack without white balance: white stars recorded at
+    // R 0.5, G 1.0, B 0.8 of their brightness, over a noisy sky.
+    const n = 40000, px = new Float32Array(n * 3);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const resp = [0.5, 1.0, 0.8];
+    for (let i = 0; i < n; i++) {
+        const star = i % 50 === 0 ? 0.1 + 0.6 * rnd() : 0;
+        for (let c = 0; c < 3; c++) px[c * n + i] = 0.05 + (rnd() - 0.5) * 0.004 + star * resp[c];
+    }
+    const img = { px, w: n, h: 1, ch: 3 };
+    const wb = P.autoWhiteBalance(img);
+    near(wb[0], 2.0, 0.05, 'red gain undoes the weak red');
+    near(wb[2], 1.25, 0.03, 'blue gain undoes the weak blue');
+    const prm = P.colourParams(img, 'auto');
+    const out = P.mapPixels(img, { px: new Float32Array(n * 3), w: n, h: 1, ch: 3 }, P.colourKernel(prm));
+    const s = 1000;  // a star pixel
+    near(out.px[s] - prm.ped, out.px[n + s] - prm.ped, 0.01, 'a star comes out white (R = G)');
+    near(out.px[2 * n + s] - prm.ped, out.px[n + s] - prm.ped, 0.01, 'a star comes out white (B = G)');
+    // A raw sub: a strong light-pollution gradient that differs per channel,
+    // far larger than the noise. The stars still set the balance.
+    {
+        const W = 400, H = 300, plane = W * H, g2 = new Float32Array(plane * 3);
+        const lp = [0.30, 0.20, 0.10];
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const i = y * W + x, sky = 0.04 + 0.25 * x / W + 0.1 * y / H;
+            const star = (x % 23 === 11 && y % 19 === 9) ? 0.08 + 0.3 * rnd() : 0;
+            for (let c = 0; c < 3; c++)
+                g2[c * plane + i] = sky * lp[c] * 3 + (rnd() - 0.5) * 0.004 + star * resp[c];
+        }
+        const wb2 = P.autoWhiteBalance({ px: g2, w: W, h: H, ch: 3 });
+        near(wb2 ? wb2[0] : 0, 2.0, 0.1, 'red gain is right over a strong gradient');
+        near(wb2 ? wb2[2] : 0, 1.25, 0.06, 'blue gain is right over a strong gradient');
+    }
+    // Without stars to measure, it leaves the balance alone.
+    const flat = new Float32Array(300).fill(0.1);
+    const flatImg = { px: flat, w: 100, h: 1, ch: 3 };
+    eq(P.autoWhiteBalance(flatImg), null, 'too few stars gives no balance');
+    const fp = P.colourParams(flatImg, 'auto');
+    eq([fp.gain, fp.balanced], [[1, 1, 1], false], 'and the colour step then counts as not balanced');
 }
 
 console.log('stretch');

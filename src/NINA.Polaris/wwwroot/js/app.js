@@ -270,7 +270,7 @@ const PWIZ_IDX = Object.fromEntries(PWIZ_STEPS.map((s, i) => [s.id, i]));
 //   ai[id]:   a model's full-resolution output for the input it ran on;
 //   pin/pout: preview proxies of the step input and of the model output.
 const PW = { snaps: [], ai: {}, params: {}, pin: null, pout: null, stf: null, drag: null, renderQueued: false,
-             view: { z: 1, cx: 0.5, cy: 0.5 }, viewDims: '', ptrs: new Map(), lastTap: null, gen: 0, rcache: null };
+             view: { z: 1, cx: 0.5, cy: 0.5 }, viewDims: '', ptrs: new Map(), lastTap: null, gen: 0, rcache: null, balanced: false, stfAfter: null };
 
 function ninaApp() {
     return {
@@ -3188,7 +3188,7 @@ function ninaApp() {
             compare: true, split: 0.5, zoomPct: 100, zoomed: false,
             crop: { x: 0, y: 0, w: 0, h: 0 },
             bge: { model: '', amount: 1, ran: '' },
-            colour: { mode: 'pcc', gains: null, measured: '', info: '', catalog: null, solved: false },
+            colour: { mode: 'auto', gains: null, measured: '', info: '', catalog: null, solved: false, applied: null },
             decon: { model: '', amount: 0.5, ran: '', fwhm: null },
             stars: { model: 'starrem2k13', keep: 0.35, ran: '' },
             denoise: { model: '', amount: 0.6, ran: '' },
@@ -3196,6 +3196,7 @@ function ninaApp() {
             adjust: { exposure: 0, contrast: 0, highlights: 0, shadows: 0,
                       black: 0, white: 1, vibrance: 0, saturation: 0 },
             saved: [],
+            skipped: {},                // step index -> true when the step was skipped
         },
         // Reusable host-side Save/Open file dialog. Browses the HOST filesystem
         // via /api/files/* so it works on every client (phone/Firefox/http) and
@@ -17630,11 +17631,12 @@ function ninaApp() {
             PW.pin = PW.pout = PW.stf = PW.rcache = null; PW.ptrs.clear(); PW.drag = null; PW.viewDims = '';
             Object.assign(p, {
                 open: true, path, name: path.split(/[\\/]/).pop() || path,
-                step: 0, done: -1, error: '', saved: [], compare: true, split: 0.5,
+                step: 0, done: -1, error: '', saved: [], compare: true, split: 0.5, skipped: {},
                 crop: { x: 0, y: 0, w: 0, h: 0 },
             });
             for (const k of ['bge', 'decon', 'stars', 'denoise']) p[k].ran = '';
-            Object.assign(p.colour, { gains: null, measured: '', info: '', solved: false });
+            Object.assign(p.colour, { gains: null, measured: '', info: '', solved: false, applied: null });
+            PW.balanced = false;
             p.decon.fwhm = null;
             const ok = await this._pwizBusy(this._t('Reading the stack'), async () => {
                 if (!this.onnx?.manifest && this.loadOnnxManifest) await this.loadOnnxManifest();
@@ -17723,14 +17725,7 @@ function ninaApp() {
             // image again.
             const dims = input.w + 'x' + input.h;
             if (PW.viewDims !== dims) { PW.view = { z: 1, cx: 0.5, cy: 0.5 }; PW.viewDims = dims; }
-            // Linear steps are shown through a screen stretch taken from the
-            // step's input, the same one for before and after. Before the
-            // colour step it is unlinked, so the preview isn't green; from
-            // the colour step on it is linked, so the preview shows the real
-            // colour balance.
-            PW.stf = p.step <= PWIZ_IDX.stretch
-                ? PolarisProcess.stretchParams(PW.pin, { targetBg: 0.25, linked: p.step >= PWIZ_IDX.colour })
-                : null;
+            this._pwizScreenStf();
             PW.pout = null;
             if (PWIZ_STEPS[p.step].ai) {
                 const c = PW.ai[id];
@@ -17738,6 +17733,40 @@ function ninaApp() {
                 else p[id].ran = '';
             }
             this.pwizRender();
+        },
+
+        // Linear steps are shown through a screen stretch taken from the
+        // step's input, the same one for before and after. It is linked only
+        // once the colour has a white balance, so the preview shows the real
+        // colour; before that, or if the colour step leaves the balance as it
+        // is, each channel gets its own stretch, otherwise a one-shot-colour
+        // stack shows green or cyan.
+        _pwizScreenStf() {
+            const P = PolarisProcess, p = this.pwiz;
+            const linked = this._pwizBalanced();
+            PW.stf = p.step <= PWIZ_IDX.stretch && PW.pin
+                ? P.stretchParams(PW.pin, { targetBg: 0.25, linked })
+                : null;
+            // Background only (or an automatic balance without enough stars)
+            // moves each channel's sky, so the after side of the colour step
+            // gets its own unlinked stretch, taken from the result.
+            PW.stfAfter = null;
+            if (p.step === PWIZ_IDX.colour && PW.stf && !linked) {
+                const prm = this._pwizColourParams(PW.snaps[p.step]);
+                if (prm) {
+                    const pin = PW.pin, out = { px: new Float32Array(pin.px.length), w: pin.w, h: pin.h, ch: pin.ch };
+                    P.mapPixels(pin, out, P.colourKernel(prm));
+                    PW.stfAfter = P.stretchParams(out, { targetBg: 0.25, linked: false });
+                }
+            }
+        },
+        _pwizBalanced() {
+            const p = this.pwiz;
+            if (p.step < PWIZ_IDX.colour) return false;
+            if (p.step > PWIZ_IDX.colour) return !!PW.balanced;
+            const input = PW.snaps[p.step];
+            const prm = input ? this._pwizColourParams(input) : null;
+            return !!(prm && prm.balanced);
         },
 
         _pwizBlendT(id) {
@@ -17762,10 +17791,16 @@ function ninaApp() {
         },
         _pwizColourParams(input) {
             const c = this.pwiz.colour;
-            if (input.ch !== 3 || c.mode === 'off') return null;
-            if ((c.mode === 'pcc' || c.mode === 'spcc') && !c.gains) return null;
-            const gains = c.mode === 'bg' ? null : c.gains;
-            return this._pwizParams('colour', input, (px) => PolarisProcess.colourParams(px, gains));
+            if (input.ch !== 3 || c.mode === 'off') {
+                if (c.applied) c.applied = null;
+                return null;
+            }
+            // PCC and SPCC use the automatic balance until they are measured.
+            const gains = c.mode === 'bg' ? null : c.mode === 'auto' ? 'auto' : (c.gains || 'auto');
+            const prm = this._pwizParams('colour', input, (px) => PolarisProcess.colourParams(px, gains));
+            const shown = prm.balanced ? prm.gain.map(g => Math.round(g * 1000) / 1000) : null;
+            if (JSON.stringify(shown) !== JSON.stringify(c.applied)) c.applied = shown;
+            return prm;
         },
         _pwizStretchParams(input) {
             const s = this.pwiz.stretch;
@@ -17915,8 +17950,9 @@ function ninaApp() {
                         P.stretchKernel(PW.stf));
                     stf = null;
                 }
+                const stfAfter = id === 'colour' && stf && PW.stfAfter ? PW.stfAfter : stf;
                 rc = PW.rcache = { key, base,
-                    after: this._pwizToCanvas(after, stf),
+                    after: this._pwizToCanvas(after, stfAfter),
                     before: before ? this._pwizToCanvas(before, stf) : null };
             }
             const ctx = cv.getContext('2d');
@@ -18171,6 +18207,8 @@ function ninaApp() {
             const c = this.pwiz.colour;
             c.gains = c.measured === c.mode ? c.gains : null;
             if (c.measured !== c.mode) c.info = '';
+            this._pwizScreenStf();
+            PW.rcache = null;
             this.pwizRender();
         },
         // Plate solve the stack if it isn't solved yet, then have the host
@@ -18237,6 +18275,12 @@ function ninaApp() {
         async _pwizCommit(i, input) {
             const P = PolarisProcess, p = this.pwiz, id = PWIZ_STEPS[i].id;
             const blank = () => ({ px: new Uint16Array(input.px.length), w: input.w, h: input.h, ch: input.ch });
+            // A skipped step passes the image through unchanged, also when
+            // the snapshots are rebuilt after going back.
+            if (p.skipped[i]) {
+                if (id === 'colour') PW.balanced = false;
+                return input;
+            }
             switch (id) {
                 case 'crop': {
                     const r = p.crop;
@@ -18252,6 +18296,7 @@ function ninaApp() {
                 }
                 case 'colour': {
                     const prm = this._pwizColourParams(input);
+                    PW.balanced = !!(prm && prm.balanced);
                     return prm ? P.mapPixels(input, blank(), P.colourKernel(prm)) : input;
                 }
                 case 'stretch':
@@ -18263,10 +18308,15 @@ function ninaApp() {
             }
         },
 
-        async pwizNext() {
+        async pwizNext(skip = false) {
             const p = this.pwiz;
             if (p.busy || p.step >= PWIZ_STEPS.length - 1) return;
             const i = p.step;
+            if (!!p.skipped[i] !== skip) {
+                const s = { ...p.skipped };
+                if (skip) s[i] = true; else delete s[i];
+                p.skipped = s;
+            }
             const ok = await this._pwizBusy(this._t('Applying {step}', { step: this._t(PWIZ_STEPS[i].label) }), async () => {
                 PW.snaps[i + 1] = await this._pwizCommit(i, PW.snaps[i]);
             });
@@ -18276,14 +18326,19 @@ function ninaApp() {
             p.done = i;
             this._pwizTrimMemory(i + 1);
             p.step = i + 1;
+            // A linked stretch keeps the colour the calibration set; without
+            // a white balance it would bring the sensor's cast back.
+            if (PWIZ_STEPS[p.step].id === 'stretch') p.stretch.linked = !!PW.balanced || p.ch !== 3;
             this._pwizEnter();
         },
-        // Skip an AI step: the image passes through unchanged.
+        // Skip a step: the image passes through unchanged, and the step's
+        // settings stay as they were in case you come back to it.
         pwizSkip() {
-            const id = this.pwizStepId();
-            if (this.pwiz[id] && 'ran' in this.pwiz[id]) this.pwiz[id].ran = '';
+            const p = this.pwiz, id = this.pwizStepId();
+            if (p.busy || id === 'export') return;
+            if (p[id] && 'ran' in p[id]) p[id].ran = '';
             PW.pout = null;
-            this.pwizNext();
+            this.pwizNext(true);
         },
         pwizBack() { if (this.pwiz.step > 0) this.pwizGo(this.pwiz.step - 1); },
         async pwizGo(k) {

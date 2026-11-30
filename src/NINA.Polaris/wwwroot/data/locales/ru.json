@@ -5993,7 +5993,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "Убирает звёзды с помощью ИИ и возвращает выбранную долю, чтобы туманность выделялась.",
   "Reduces the noise and keeps the faint detail.": "Уменьшает шум и сохраняет слабые детали.",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "Это монохромное изображение, калибровать цвет не нужно. Переходите к следующему шагу.",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "PCC и SPCC сравнивают звёзды с каталогом и задают баланс белого; обоим нужна астрометрия (plate solve), которую Polaris выполняет на хосте. «Только фон» делает небо нейтральным.",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "Автоматический режим задаёт баланс белого по звёздам на снимке и делает небо нейтральным. PCC и SPCC сверяют звёзды с каталогом; обоим нужна астрометрия, которую Polaris выполняет на хосте, и пока вы не измерили, предпросмотр использует автоматический баланс. «Только фон» делает небо нейтральным и не меняет цветовой баланс.",
   "Photometric (PCC)": "Фотометрическая (PCC)",
   "Spectrophotometric (SPCC)": "Спектрофотометрическая (SPCC)",
   "Background only": "Только фон",
@@ -6043,5 +6043,8 @@
   "Show the whole image (or double tap)": "Показать всё изображение (или коснитесь дважды)",
   "One image pixel per screen pixel": "Один пиксель изображения на пиксель экрана",
   "High|cloud layer": "Верхние",
-  "Low|cloud layer": "Нижние"
+  "Low|cloud layer": "Нижние",
+  "Automatic (from the stars)": "Автоматически (по звёздам)",
+  "Automatic until you measure": "Автоматически, пока не измерено",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "На снимке недостаточно звёзд для автоматического баланса, поэтому цвет остаётся как есть. Попробуйте PCC или SPCC."
 }

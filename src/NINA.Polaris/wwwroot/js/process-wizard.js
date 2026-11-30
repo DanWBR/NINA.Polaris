@@ -205,15 +205,95 @@
     // channel's sky level, measured on the current (gradient-free) image, so
     // the sky comes out neutral; gain is the white balance the host measured
     // with PCC or SPCC (1,1,1 for background neutralisation only).
+    //
+    // gains: null for background neutralisation only, 'auto' for the white
+    // balance autoWhiteBalance() reads off the image, or [r, g, b].
+    // `balanced` says whether the result has a white balance, so the caller
+    // knows when the three channels can be shown with one linked stretch.
     function colourParams(img, gains) {
         const st = channelStats(img);
         const bg = st.map(s => s.median);
-        let g = gains && gains.length === 3 ? gains.slice() : [1, 1, 1];
+        const wb = gains === 'auto' ? autoWhiteBalance(img, st) : null;
+        let g = wb ? wb : gains && gains !== 'auto' && gains.length === 3 ? gains.slice() : [1, 1, 1];
         // Keep green where it was, so the calibration changes the colour
         // and not the brightness.
         if (g[1] > 0) g = g.map(x => x / g[1]);
         const ped = bg.reduce((a, b) => a + b, 0) / bg.length;
-        return { off: bg, gain: g, ped };
+        // An automatic balance that found too few stars isn't one.
+        const balanced = img.ch === 3 && (gains === 'auto' ? !!wb : gains != null);
+        return { off: bg, gain: g, ped, balanced };
+    }
+
+    // White balance from the image itself, for a stack that hasn't been
+    // plate solved. A one-shot-colour sensor records green far stronger
+    // than red, so its raw stack is green or cyan once the three channels
+    // share one stretch. The stars, taken together, are close to white.
+    //
+    // A star is measured against its own surroundings: each channel minus
+    // its 13x13 box average. That takes out the sky, the gradient and a
+    // large nebula, which all change slowly, and leaves the stars; the
+    // noise is the MAD of that same high-pass, because the MAD of the whole
+    // frame measures the gradient and the nebula, not the noise (on a raw
+    // M42 sub it put the limit so high that 4 pixels passed). For every
+    // unsaturated pixel more than 10 sigma above its surroundings in all
+    // three channels, it takes R/G and B/G, and the gains make the median
+    // of those ratios 1. Gains are relative to green and kept within
+    // 0.2..5; when there are too few stars to trust, it returns null.
+    function autoWhiteBalance(img) {
+        if (img.ch !== 3) return null;
+        const w = img.w, h = img.h, plane = w * h, P = img.px, sc = isFloat(img) ? 1 : 1 / 65535;
+        const hp = [], lim = [];
+        for (let c = 0; c < 3; c++) {
+            const x = new Float32Array(plane);
+            for (let i = 0; i < plane; i++) x[i] = P[c * plane + i] * sc;
+            const blur = boxBlur(x, w, h, 6);
+            for (let i = 0; i < plane; i++) blur[i] = x[i] - blur[i];
+            hp.push(blur);
+            const step = Math.max(1, Math.floor(plane / 200000)), n = Math.floor(plane / step);
+            const s = new Float32Array(n);
+            for (let i = 0, j = 0; i < n; i++, j += step) s[i] = Math.abs(blur[j]);
+            s.sort();
+            lim.push(10 * Math.max(1.4826 * (s[n >> 1] || 0), 1e-5));
+        }
+        const rg = [], bg = [];
+        for (let i = 0; i < plane; i++) {
+            if (P[i] * sc > 0.95 || P[plane + i] * sc > 0.95 || P[2 * plane + i] * sc > 0.95) continue;
+            const dr = hp[0][i], dg = hp[1][i], db = hp[2][i];
+            if (dr < lim[0] || dg < lim[1] || db < lim[2]) continue;
+            rg.push(dr / dg); bg.push(db / dg);
+        }
+        if (rg.length < 30) return null;
+        const median = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; };
+        const keep = (x) => Math.min(5, Math.max(0.2, x));
+        return [keep(1 / median(rg)), 1, keep(1 / median(bg))];
+    }
+
+    // Box average of one plane over a (2r+1)x(2r+1) window, with running
+    // sums in both directions; the window shrinks at the edges.
+    function boxBlur(x, w, h, r) {
+        const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) {
+            const row = y * w;
+            let sum = 0, n = 0;
+            for (let i = 0; i <= Math.min(r, w - 1); i++) { sum += x[row + i]; n++; }
+            for (let i = 0; i < w; i++) {
+                tmp[row + i] = sum / n;
+                const add = i + r + 1, sub = i - r;
+                if (add < w) { sum += x[row + add]; n++; }
+                if (sub >= 0) { sum -= x[row + sub]; n--; }
+            }
+        }
+        for (let i = 0; i < w; i++) {
+            let sum = 0, n = 0;
+            for (let y = 0; y <= Math.min(r, h - 1); y++) { sum += tmp[y * w + i]; n++; }
+            for (let y = 0; y < h; y++) {
+                out[y * w + i] = sum / n;
+                const add = y + r + 1, sub = y - r;
+                if (add < h) { sum += tmp[add * w + i]; n++; }
+                if (sub >= 0) { sum -= tmp[sub * w + i]; n--; }
+            }
+        }
+        return out;
     }
     function colourKernel(p) {
         return (v, ch) => {
@@ -485,7 +565,7 @@
 
     window.PolarisProcess = {
         autoCropRect, crop, cropFloat, toProxy, lerp, channelStats, mapPixels,
-        colourParams, colourKernel, mtf, stretchParams, stretchKernel,
+        colourParams, colourKernel, autoWhiteBalance, mtf, stretchParams, stretchKernel,
         adjustLut, adjustKernel, render, tiff16, jpeg,
     };
 })();

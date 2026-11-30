@@ -5667,7 +5667,7 @@
   "Removes the stars with AI and puts back the share you choose, so the nebula stands out.": "Quita las estrellas con IA y devuelve la parte que elijas, para que la nebulosa destaque.",
   "Reduces the noise and keeps the faint detail.": "Reduce el ruido y conserva el detalle débil.",
   "This image is mono, so there isn't any colour to calibrate. Go on to the next step.": "Esta imagen es mono, así que no hay color que calibrar. Pasa al siguiente paso.",
-  "PCC and SPCC measure the stars against a catalogue and set the white balance; both need a plate solve, which Polaris runs on the host. Background only makes the sky neutral.": "PCC y SPCC miden las estrellas contra un catálogo y fijan el balance de blancos; ambos necesitan una astrometría (plate solve), que Polaris ejecuta en el host. Solo fondo deja el cielo neutro.",
+  "Automatic sets the white balance from the stars in the image and makes the sky neutral. PCC and SPCC measure the stars against a catalogue instead; both need a plate solve, which Polaris runs on the host, and until you measure, the preview uses the automatic balance. Background only makes the sky neutral and leaves the colour balance as it is.": "Automático ajusta el balance de blancos a partir de las estrellas de la imagen y deja el cielo neutro. PCC y SPCC miden las estrellas contra un catálogo; ambos necesitan una resolución de placa, que Polaris ejecuta en el host, y mientras no midas, la vista previa usa el balance automático. Solo el fondo deja el cielo neutro y mantiene el balance de color como está.",
   "Photometric (PCC)": "Fotométrica (PCC)",
   "Spectrophotometric (SPCC)": "Espectrofotométrica (SPCC)",
   "Background only": "Solo fondo",
@@ -5727,5 +5727,8 @@
   "Temperature within 2 °C of the dew point": "Temperatura a menos de 2 °C del punto de rocío",
   "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": "Nubosidad en %, hora a hora desde la puesta hasta la salida del sol; las horas resaltadas son de noche astronómica. Toca o pasa el cursor sobre una hora para ver la humedad, la diferencia con el punto de rocío y el viento.",
   "High|cloud layer": "Altas",
-  "Low|cloud layer": "Bajas"
+  "Low|cloud layer": "Bajas",
+  "Automatic (from the stars)": "Automático (por las estrellas)",
+  "Automatic until you measure": "Automático hasta que midas",
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "La imagen no tiene suficientes estrellas para el balance automático, así que el color queda como está. Prueba PCC o SPCC."
 }
