@@ -1988,6 +1988,17 @@
     font-size: 13px;
     min-width: 30px;
 }
+/* Hold-to-repeat focus nudge buttons (FOCUS, PREVIEW, VIDEO, basic
+   screen). A long press must reach the button as one uninterrupted
+   pointer stream: without these, iOS Safari starts a text selection or
+   the callout menu about half a second in, which cancels the pointer
+   and ends the repeat just as it starts. */
+.focus-nudge {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
 .stepper-compact .stepper-value {
     min-width: 60px;
     font-size: 16px;

@@ -12,6 +12,7 @@
 // for more details. You should have received a copy of the license along with
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
+using NINA.Image.Interfaces;
 using NINA.Polaris.Services;
 
 namespace NINA.Polaris.Endpoints;
@@ -55,12 +56,12 @@ public static class FocuserEndpoints {
             return Results.Ok(new { status = "moving", target = request.Position });
         });
 
-        group.MapPost("/move/relative", async (EquipmentManager equip, MoveRelativeRequest request) => {
+        group.MapPost("/move/relative", async (EquipmentManager equip, MoveRelativeRequest request,
+                CancellationToken ct) => {
             if (equip.Focuser == null)
                 return Results.BadRequest(new { error = "No focuser selected" });
 
-            await equip.Focuser.MoveRelativeAsync(request.Steps);
-            return Results.Ok(new { status = "moving", steps = request.Steps });
+            return await MoveRelativeAsync(equip.Focuser, request, ct);
         });
 
         group.MapPost("/abort", async (EquipmentManager equip) => {
@@ -225,7 +226,42 @@ public static class FocuserEndpoints {
     }
 
     public record MoveAbsoluteRequest(int Position);
-    public record MoveRelativeRequest(int Steps);
+    /// <summary>Body for POST /move/relative. <c>Wait</c> = true holds the
+    /// response until the motor has stopped, which is what the UI's
+    /// hold-to-repeat nudge buttons use to pace themselves: the next step
+    /// goes out as soon as the previous one has finished, with no polling
+    /// and without tripping the drivers' "already moving" guard.</summary>
+    public record MoveRelativeRequest(int Steps, bool Wait = false);
+
+    /// <summary>Shared by the main, aux and guide focuser relative-move
+    /// endpoints.</summary>
+    internal static async Task<IResult> MoveRelativeAsync(IFocuser focuser,
+            MoveRelativeRequest request, CancellationToken ct) {
+        // No token on the move itself: a client that hangs up mid-request
+        // must not cut a driver write in half.
+        await focuser.MoveRelativeAsync(request.Steps);
+        if (!request.Wait)
+            return Results.Ok(new { status = "moving", steps = request.Steps });
+
+        await WaitUntilIdleAsync(focuser, ct);
+        return Results.Ok(new { status = "done", steps = request.Steps, position = focuser.Position });
+    }
+
+    // Upper bound on how long a waiting move holds its request open. A nudge
+    // is a few hundred steps at most; this only stops a driver whose IsMoving
+    // never clears from pinning the request forever.
+    private static readonly TimeSpan MoveWaitLimit = TimeSpan.FromSeconds(60);
+
+    private static async Task WaitUntilIdleAsync(IFocuser focuser, CancellationToken ct) {
+        var deadline = DateTime.UtcNow + MoveWaitLimit;
+        try {
+            while (focuser.IsMoving && DateTime.UtcNow < deadline)
+                await Task.Delay(100, ct);
+        } catch (OperationCanceledException) {
+            // The client went away (page closed, finger lifted and request
+            // dropped). The move itself carries on; nothing to report.
+        }
+    }
     /// <summary>Body for POST /reverse. Required field.</summary>
     public record ReverseRequest(bool Reversed);
     /// <summary>Body for POST /backlash. Steps is honoured only when

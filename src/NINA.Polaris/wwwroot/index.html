@@ -44,7 +44,7 @@
          ?v= cache-bust token, bumped together on every deploy. -->
     <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261112-navorder">
     <link rel="stylesheet" href="/css/parts/02-imaging-panels.css?v=20261126-tapfocus">
-    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261128-onebar">
+    <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261201-nudgerepeat">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261127-skyrotcard">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
     <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261129-skip">
@@ -3046,23 +3046,23 @@
                          manual Focuser source switch, so the strip + nudges work
                          for the aux/guide motor too (even with no main focuser). -->
                     <div class="stepper stepper-compact">
-                        <button class="btn" style="touch-action:none" :disabled="!focusJogConnected"
+                        <button class="btn focus-nudge" :disabled="!focusJogConnected"
                                 @pointerdown.prevent="startFocusNudgeRepeat(-focusStepFast)"
                                 @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                 @pointercancel="stopFocusNudgeRepeat()"
                                 :title="'Move OUT by ' + focusStepFast + ' steps (FAST, hold to repeat)'">&laquo;</button>
-                        <button class="btn" style="touch-action:none" :disabled="!focusJogConnected"
+                        <button class="btn focus-nudge" :disabled="!focusJogConnected"
                                 @pointerdown.prevent="startFocusNudgeRepeat(-focusStepSlow)"
                                 @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                 @pointercancel="stopFocusNudgeRepeat()"
                                 :title="'Move OUT by ' + focusStepSlow + ' steps (SLOW, hold to repeat)'">&lt;</button>
                         <span class="stepper-value" x-text="focusPosition">0</span>
-                        <button class="btn" style="touch-action:none" :disabled="!focusJogConnected"
+                        <button class="btn focus-nudge" :disabled="!focusJogConnected"
                                 @pointerdown.prevent="startFocusNudgeRepeat(focusStepSlow)"
                                 @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                 @pointercancel="stopFocusNudgeRepeat()"
                                 :title="'Move IN by ' + focusStepSlow + ' steps (SLOW, hold to repeat)'">&gt;</button>
-                        <button class="btn" style="touch-action:none" :disabled="!focusJogConnected"
+                        <button class="btn focus-nudge" :disabled="!focusJogConnected"
                                 @pointerdown.prevent="startFocusNudgeRepeat(focusStepFast)"
                                 @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                 @pointercancel="stopFocusNudgeRepeat()"
@@ -4391,28 +4391,28 @@
                              by the configured slow/fast step and repeat while
                              held, which is what the operator actually uses. -->
                         <div class="control-row preview-focus-btn-row">
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0" :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0" :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(-focusStepFast)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'Out ' + focusStepFast + ' (fast, hold to repeat)'">&laquo;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0" :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0" :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(-focusStepSlow)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'Out ' + focusStepSlow + ' (slow, hold to repeat)'">&lt;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0" :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0" :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(focusStepSlow)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'In ' + focusStepSlow + ' (slow, hold to repeat)'">&gt;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0" :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0" :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(focusStepFast)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'In ' + focusStepFast + ' (fast, hold to repeat)'">&raquo;</button>
-                            <!-- Stop, enabled exactly when the arrows are not:
-                                 while the motor is running. -->
+                            <!-- Stop. Stays enabled while the motor runs,
+                                 which is the moment it is needed. -->
                             <button class="btn btn-sm btn-danger focus-stop" style="flex:0 0 auto"
                                     :disabled="!focusJogConnected"
                                     @click="focusAbort()" title="Stop the focuser now. Cancels a hold-to-repeat nudge as well as a move already running.">&#9632;</button>
@@ -4834,32 +4834,32 @@
                                  move by the configured step and need no
                                  mount-time height, so the group can fold. -->
                             <div class="control-row preview-focus-btn-row">
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0"
-                                    :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0"
+                                    :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(-focusStepFast)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'Out ' + focusStepFast + ' (fast, hold to repeat)'">&laquo;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0"
-                                    :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0"
+                                    :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(-focusStepSlow)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'Out ' + focusStepSlow + ' (slow, hold to repeat)'">&lt;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0"
-                                    :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0"
+                                    :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(focusStepSlow)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'In ' + focusStepSlow + ' (slow, hold to repeat)'">&gt;</button>
-                            <button class="btn btn-sm" style="touch-action:none; flex:1 1 0"
-                                    :disabled="focusMoving"
+                            <button class="btn btn-sm focus-nudge" style="flex:1 1 0"
+                                    :disabled="!focusJogConnected"
                                     @pointerdown.prevent="startFocusNudgeRepeat(focusStepFast)"
                                     @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()"
                                     @pointercancel="stopFocusNudgeRepeat()"
                                     :title="'In ' + focusStepFast + ' (fast, hold to repeat)'">&raquo;</button>
-                            <!-- Stop, enabled exactly when the arrows are not:
-                                 while the motor is running. -->
+                            <!-- Stop. Stays enabled while the motor runs,
+                                 which is the moment it is needed. -->
                             <button class="btn btn-sm btn-danger focus-stop" style="flex:0 0 auto"
                                     :disabled="!focusJogConnected"
                                     @click="focusAbort()" title="Stop the focuser now. Cancels a hold-to-repeat nudge as well as a move already running.">&#9632;</button>
@@ -24267,11 +24267,11 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
         </div>
         <div class="bs-nudge" x-show="(basicScreen==='focus' || basicScreen==='video') && focusOpen" x-cloak>
             <span class="bs-nudgelbl">focus</span>
-            <button title="Out fast" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(-focusStepFast)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()">&laquo;</button>
-            <button title="Out slow" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(-focusStepSlow)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()">&lsaquo;</button>
+            <button class="focus-nudge" title="Out fast" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(-focusStepFast)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()" @pointercancel="stopFocusNudgeRepeat()">&laquo;</button>
+            <button class="focus-nudge" title="Out slow" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(-focusStepSlow)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()" @pointercancel="stopFocusNudgeRepeat()">&lsaquo;</button>
             <div class="bs-pos bs-num"><div class="bs-pk">POSITION</div><div class="bs-pv" x-text="focusPosition ?? '--'"></div></div>
-            <button title="In slow" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(focusStepSlow)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()">&rsaquo;</button>
-            <button title="In fast" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(focusStepFast)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()">&raquo;</button>
+            <button class="focus-nudge" title="In slow" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(focusStepSlow)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()" @pointercancel="stopFocusNudgeRepeat()">&rsaquo;</button>
+            <button class="focus-nudge" title="In fast" :disabled="autoFocus.state==='running'" @pointerdown.prevent="startFocusNudgeRepeat(focusStepFast)" @pointerup="stopFocusNudgeRepeat()" @pointerleave="stopFocusNudgeRepeat()" @pointercancel="stopFocusNudgeRepeat()">&raquo;</button>
             <!-- Stop. Not gated on the autofocus run, unlike the arrows: a
                  sweep going the wrong way is exactly when you reach for it. -->
             <button class="bs-nudgestop" @click="focusAbort()" :title="$t('Stop the focuser')">&#9632;</button>
@@ -26913,7 +26913,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261130-blindsolve"></script>
+    <script src="/js/app.js?v=20261201-nudgerepeat"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
     <script src="/js/tour.js?v=20261128-onebar"></script>
