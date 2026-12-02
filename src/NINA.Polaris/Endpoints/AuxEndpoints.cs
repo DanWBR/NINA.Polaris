@@ -169,11 +169,10 @@ public static class AuxEndpoints {
         });
 
         group.MapPost("/focuser/move/relative", async (EquipmentManager equip,
-                FocuserEndpoints.MoveRelativeRequest request) => {
+                FocuserEndpoints.MoveRelativeRequest request, CancellationToken ct) => {
             if (equip.AuxFocuser == null)
                 return Results.BadRequest(new { error = "No aux focuser selected" });
-            await equip.AuxFocuser.MoveRelativeAsync(request.Steps);
-            return Results.Ok(new { status = "moving", steps = request.Steps });
+            return await FocuserEndpoints.MoveRelativeAsync(equip.AuxFocuser, request, ct);
         });
 
         group.MapPost("/focuser/abort", async (EquipmentManager equip) => {
