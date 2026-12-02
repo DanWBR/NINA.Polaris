@@ -280,6 +280,10 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
     public event Action<GuideStep>? GuideStepReceived;
     public event Action<string>? Alert;
     public event Action<SettleResult>? Settled;
+    /// <summary>Raised once per applied dither with the offset in mount RA/Dec
+    /// pixels and the new lock position. GuideSessionLogService writes it as the
+    /// guide log's PHD2 "DITHER by" marker.</summary>
+    public event Action<GuideDitherInfo>? Dithered;
 
     public NativeGuider(EquipmentManager equipment, ProfileService profiles,
                         ILogger<NativeGuider> logger) {
@@ -578,13 +582,21 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
         }
         // Offset the lock position by a random vector of the requested
         // magnitude; the guide loop then chases the star back, and the
-        // settler reports done/timeout. raOnly restricts the offset to
-        // the camera X axis as an MVP approximation of RA-only dithering.
+        // settler reports done/timeout. raOnly picks the offset on the mount's
+        // RA axis with a random sign and converts it through the calibration,
+        // as PHD2 does: the guide camera can sit at any rotation, so camera X
+        // is not RA in general.
         var rng = Random.Shared;
-        double angle = raOnly ? 0.0 : rng.NextDouble() * 2.0 * Math.PI;
         double mag = pixels * (0.5 + rng.NextDouble() * 0.5);
-        double offX = mag * Math.Cos(angle);
-        double offY = raOnly ? 0.0 : mag * Math.Sin(angle);
+        double offX, offY;
+        if (raOnly && _calibration.IsValid) {
+            double ra = rng.Next(2) == 0 ? mag : -mag;
+            (offX, offY) = MountCoordTransform.MountToCamera(_calibration, ra, 0.0);
+        } else {
+            double angle = rng.NextDouble() * 2.0 * Math.PI;
+            offX = mag * Math.Cos(angle);
+            offY = mag * Math.Sin(angle);
+        }
         _lockX += offX;
         _lockY += offY;
         // PHD2 does not shift the secondary references by the dither vector: it
@@ -607,6 +619,10 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
             _settleErrPx = mag; _settleBelowSec = 0; _settleElapsedSec = 0;
             _settler = new GuidingSettler(settlePixels, settleTime, settleTimeout, NowMs());
         }
+        var (ditherRa, ditherDec) = _calibration.IsValid
+            ? MountCoordTransform.CameraToMount(_calibration, offX, offY)
+            : (offX, offY);
+        Dithered?.Invoke(new GuideDitherInfo(ditherRa, ditherDec, _lockX, _lockY));
         _logger.LogInformation("Native dither: {Px}px (raOnly={RaOnly})", pixels, raOnly);
         return Task.CompletedTask;
     }

@@ -716,6 +716,10 @@ public record GuideStep {
     public bool Dither { get; init; }
 }
 
+/// <summary>One applied dither: the offset in mount RA/Dec pixels and the new
+/// lock position in camera pixels, as PHD2 writes it to its guide log.</summary>
+public record GuideDitherInfo(double RaPixels, double DecPixels, double LockX, double LockY);
+
 public record SettleResult {
     public int Status { get; init; }
     public string? Error { get; init; }
