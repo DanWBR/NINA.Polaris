@@ -462,6 +462,16 @@ public sealed partial class NativeGuider {
     /// geometry; whether there is one decides if a start picks again.</summary>
     internal bool HasLockForTest => _haveLock;
 
+    /// <summary>Test seam: a calibration and a (never started) guide loop, so a
+    /// dither is accepted and applied without a camera or a mount.</summary>
+    internal void InstallCalibratedLoopForTest(GuideCalibration cal) {
+        _calibration = cal;
+        _loopCts = new CancellationTokenSource();
+    }
+
+    /// <summary>Test seam: the current lock position (camera pixels).</summary>
+    internal (double X, double Y) LockForTest => (_lockX, _lockY);
+
     /// <summary>Test seam: install a settle exactly as DitherAsync or StartAsync
     /// would, without needing a camera, a mount or a star. The state machine is
     /// what the tests drive; the guide loop that normally feeds it is not.</summary>

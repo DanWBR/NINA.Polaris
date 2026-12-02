@@ -50,7 +50,6 @@ public sealed class GuideSessionLogService : BackgroundService {
     private DateTime _begin;
     private int _frame;
     private int _guideCount;
-    private bool _prevDither;
     private bool _guidingHeaderWritten;
 
     public GuideSessionLogService(NativeGuider native, PHD2Client phd2, ProfileService profiles,
@@ -68,6 +67,7 @@ public sealed class GuideSessionLogService : BackgroundService {
         _native.AppStateChanged += s => OnState("native", _native, s);
         _native.GuideStepReceived += step => OnStep("native", step);
         _native.Settled += r => OnSettled("native", r);
+        _native.Dithered += d => OnDithered("native", d);
 
         _phd2.AppStateChanged += s => OnState("phd2", _phd2, s);
         // PHD2 writes its own frame log; we only need lifecycle from it.
@@ -100,7 +100,6 @@ public sealed class GuideSessionLogService : BackgroundService {
         _begin = DateTime.UtcNow;
         _frame = 0;
         _guideCount = 0;
-        _prevDither = false;
         _guidingHeaderWritten = false;
 
         if (backend == "native") {
@@ -137,13 +136,6 @@ public sealed class GuideSessionLogService : BackgroundService {
                 if (!_native.IsGuiding) return;
                 WriteGuidingHeaderIfNeeded();
 
-                // Dither rising edge → INFO marker so PHD2 Log Viewer hatches it.
-                if (step.Dither && !_prevDither) {
-                    _writer.WriteLine(GuideLogWriter.FormatDitherInfo(
-                        step.RaPixels, step.DecPixels, 0, 0));
-                }
-                _prevDither = step.Dither;
-
                 _frame++;
                 _guideCount++;
                 double t = (step.Timestamp.ToUniversalTime() - _begin).TotalSeconds;
@@ -155,6 +147,21 @@ public sealed class GuideSessionLogService : BackgroundService {
             }
         } catch (Exception ex) {
             _logger.LogWarning(ex, "Guide session log: step handler failed");
+        }
+    }
+
+    // Dither → INFO marker so PHD2 Log Viewer hatches it.
+    private void OnDithered(string backend, GuideDitherInfo d) {
+        try {
+            lock (_lock) {
+                if (!_active || _backend != backend || _writer == null) return;
+                if (!_native.IsGuiding) return;
+                WriteGuidingHeaderIfNeeded();
+                _writer.WriteLine(GuideLogWriter.FormatDitherInfo(
+                    d.RaPixels, d.DecPixels, d.LockX, d.LockY));
+            }
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "Guide session log: dither handler failed");
         }
     }
 
