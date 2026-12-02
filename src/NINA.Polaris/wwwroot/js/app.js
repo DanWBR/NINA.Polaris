@@ -5222,6 +5222,8 @@ function ninaApp() {
         // HOME "Tonight" card (_homeNightAt), refreshed with skyNight and
         // whenever the hourly cloud forecast arrives.
         homeNight: null,
+        // The card's picture, built by _homeNightSvg.
+        homeNightSvg: '',
         _skyDawnWarned: 0,
         showCrosshair: false,
         showGrid: false,
@@ -49339,9 +49341,10 @@ function ninaApp() {
         },
 
         /// HOME "Tonight" card: the night under way (or the next one) from
-        /// sunset to sunrise, with the moon and the hourly cloud forecast on
-        /// the same time axis and a one-line verdict. Null without SunCalc,
-        /// a site, or a sunset in the next two days.
+        /// sunset to sunrise. It holds a one-line verdict, the dark and
+        /// moonless hours, the clouds in words, and what _homeNightSvg needs
+        /// to draw the night. Null without SunCalc, a site, or a sunset in
+        /// the next two days.
         _homeNightAt(now, lat, lng, clouds) {
             const DAY = 86400000, HOUR = 3600000, t0 = now.getTime();
             const ok = (t) => t instanceof Date && !isNaN(t);
@@ -49354,43 +49357,37 @@ function ninaApp() {
                 from = eve.sunset.getTime(); to = morn.sunrise.getTime();
             }
             if (from == null || to <= from) return null;
-            const span = to - from, fmt = (t) => this._fmtLocalTime(new Date(t));
-            const pct = (ms) => Math.max(0, Math.min(100, ms / span * 100));
+            const fmt = (t) => this._fmtLocalTime(new Date(t));
             const s = this._sampleNight(from, to, lat, lng);
-            const illum = Math.round(SunCalc.getMoonIllumination(new Date(Math.min(Math.max(t0, from), to))).fraction * 100);
+            const moonIll = SunCalc.getMoonIllumination(new Date(Math.min(Math.max(t0, from), to)));
+            const illum = Math.round(moonIll.fraction * 100);
 
+            // Moonrise and moonset inside the night; a moon already up at
+            // sunset, or still up at sunrise, has neither.
             const EDGE = 10 * 60000;
-            let moonLabel = 'no moon tonight';
+            let moonRise = null, moonSet = null;
             if (s.moon.length) {
                 const first = s.moon[0], last = s.moon[s.moon.length - 1];
-                const a = first.start <= from + EDGE ? null : first.start;
-                const b = last.end >= to - EDGE ? null : last.end;
-                moonLabel = a == null && b == null ? 'moon up all night'
-                    : a == null ? 'moon sets ' + fmt(b)
-                    : b == null ? 'moon rises ' + fmt(a)
-                    : 'moon up ' + fmt(a) + ' to ' + fmt(b);
+                moonRise = first.start <= from + EDGE ? null : first.start;
+                moonSet = last.end >= to - EDGE ? null : last.end;
             }
 
             const night = s.sun.filter(x => x.kind === 'night');
             const darkFrom = night.length ? night[0].start : null;
             const darkTo = night.length ? night[night.length - 1].start + night[night.length - 1].ms : null;
-            const cls = (v) => v == null ? 'cx' : v <= 20 ? 'c0' : v <= 40 ? 'c1' : v <= 60 ? 'c2' : v <= 80 ? 'c3' : 'c4';
             const cells = (clouds?.hours || [])
                 .map(h => ({ h, t: Date.parse(h.utcStart) }))
                 .filter(x => x.t + HOUR > from && x.t < to)
                 .map(({ h, t }) => {
-                    const a = Math.max(t, from), b = Math.min(t + HOUR, to);
-                    const v = h.cloudCover == null ? null : Math.round(h.cloudCover);
                     const mid = t + HOUR / 2;
-                    return { key: t, t, v, cls: cls(v), left: pct(a - from), width: pct(b - a),
-                             dark: darkFrom != null && mid >= darkFrom && mid <= darkTo,
-                             title: fmt(t) + ': clouds ' + (v ?? '?') + '%' };
+                    return { t, v: h.cloudCover == null ? null : Math.round(h.cloudCover),
+                             dark: darkFrom != null && mid >= darkFrom && mid <= darkTo };
                 });
 
             let verdict;
             const darkCells = cells.filter(c => c.dark && c.v != null);
-            if (darkFrom == null) verdict = 'No astronomical dark tonight';
-            else if (!darkCells.length) verdict = 'Dark ' + fmt(darkFrom) + ' to ' + fmt(darkTo);
+            if (darkFrom == null) verdict = this._t('No astronomical dark tonight');
+            else if (!darkCells.length) verdict = this._t('Dark {a} to {b}', { a: fmt(darkFrom), b: fmt(darkTo) });
             else {
                 let best = null, run = null;
                 for (const c of darkCells) {
@@ -49400,21 +49397,29 @@ function ninaApp() {
                     } else run = null;
                 }
                 const mean = darkCells.reduce((a, c) => a + c.v, 0) / darkCells.length;
-                verdict = best && best.n === darkCells.length ? 'Clear all night'
-                    : best ? 'Clear ' + fmt(Math.max(best.start, darkFrom)) + ' to ' + fmt(Math.min(best.end, darkTo))
-                    : mean >= 60 ? 'Cloudy tonight' : 'Patchy cloud tonight';
+                verdict = best && best.n === darkCells.length ? this._t('Clear all night')
+                    : best ? this._t('Clear {a} to {b}', { a: fmt(Math.max(best.start, darkFrom)), b: fmt(Math.min(best.end, darkTo)) })
+                    : mean >= 60 ? this._t('Cloudy tonight') : this._t('Patchy cloud tonight');
             }
+
+            // The picture spans 40 min either side of sunset and sunrise, so
+            // it needs the hours just outside the night as well.
+            const PAD = 40 * 60000;
+            const sceneHours = (clouds?.hours || [])
+                .map(h => ({ t: Date.parse(h.utcStart), total: h.cloudCover, high: h.high, mid: h.mid, low: h.low }))
+                .filter(x => x.t + HOUR > from - PAD && x.t < to + PAD);
 
             return {
                 verdict,
+                cloudText: this._homeCloudText(sceneHours, darkFrom, darkTo),
+                scene: {
+                    from, to, darkFrom, darkTo, moonRise, moonSet, lat, lng, now: t0,
+                    illum, phase: moonIll.phase, hours: sceneHours,
+                    moonUp: s.moon.map(m => [m.start, m.end]),
+                },
                 dark: s.darkMs >= 60000 ? this._fmtCountdown(s.darkMs) : 'none',
                 moonless: s.moonlessMs >= 60000 ? this._fmtCountdown(s.moonlessMs) : 'none',
                 moonPct: illum,
-                sun: s.sun.map(x => ({ kind: x.kind, left: pct(x.start - from), width: pct(x.ms) })),
-                moon: s.moon.map(m => ({ left: pct(m.start - from), width: pct(m.end - m.start) })),
-                clouds: cells,
-                nowPct: t0 >= from && t0 <= to ? pct(t0 - from) : null,
-                sunsetLabel: fmt(from), sunriseLabel: fmt(to), moonLabel,
             };
         },
 
@@ -49426,6 +49431,194 @@ function ninaApp() {
             // site's forecast lands.
             const clouds = this._cloudHourlySite === lat.toFixed(2) + ',' + lng.toFixed(2) ? this.cloudHourly.data : null;
             this.homeNight = this._homeNightAt(new Date(), lat, lng, clouds);
+            this.homeNightSvg = this._homeNightSvg(this.homeNight);
+        },
+
+        /// "Thin high clouds", "Clear sky": the layer that covers most of
+        /// the dark hours, in words. Empty without a forecast.
+        _homeCloudText(hours, darkFrom, darkTo) {
+            const HOUR = 3600000;
+            const lo = darkFrom ?? -Infinity, hi = darkTo ?? Infinity;
+            const hs = hours.filter(h => h.total != null && h.t + HOUR > lo && h.t < hi);
+            if (!hs.length) return '';
+            const mean = (k) => hs.reduce((a, h) => a + (h[k] ?? 0), 0) / hs.length;
+            if (mean('total') <= 12) return this._t('Clear sky');
+            const [layer, v] = [['high', mean('high')], ['mid', mean('mid')], ['low', mean('low')]]
+                .sort((a, b) => b[1] - a[1])[0];
+            const amount = v < 35 ? 'Thin' : v < 70 ? 'Patchy' : 'Thick';
+            const names = {
+                high: { Thin: 'Thin high clouds', Patchy: 'Patchy high clouds', Thick: 'Thick high clouds' },
+                mid: { Thin: 'Thin mid-level clouds', Patchy: 'Patchy mid-level clouds', Thick: 'Thick mid-level clouds' },
+                low: { Thin: 'Thin low clouds', Patchy: 'Patchy low clouds', Thick: 'Overcast with low clouds' },
+            };
+            return this._t(names[layer][amount]);
+        },
+
+        /// The HOME Tonight card's picture: the sky from 40 min before sunset
+        /// to 40 min after sunrise, coloured by the sun's altitude. Each cloud
+        /// layer is drawn at its own height (high at the top, low near the
+        /// horizon) with the forecast cover as its opacity, under the moon's
+        /// path and phase and the start and end of astronomical night.
+        _homeNightSvg(n) {
+            const sc = n?.scene;
+            if (!sc || typeof SunCalc === 'undefined') return '';
+            const W = 400, H = 150, HOUR = 3600000, MIN = 60000, RAD = 180 / Math.PI;
+            const PAD = 40 * MIN, a0 = sc.from - PAD, a1 = sc.to + PAD, span = a1 - a0;
+            const x = (t) => (t - a0) / span * W;
+            const f = (v) => (Math.round(v * 10) / 10).toString();
+            const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            const fmt = (t) => this._fmtLocalTime(new Date(t));
+            const T = (s, v) => esc(this._t(s, v));
+            const out = [];
+
+            // Sky colour from the sun's altitude, sampled every 10 min.
+            const stops = [[8, [125, 154, 214]], [0, [86, 116, 186]], [-6, [52, 80, 143]],
+                           [-12, [29, 42, 82]], [-18, [14, 20, 46]], [-90, [10, 14, 32]]];
+            const skyAt = (alt) => {
+                for (let i = 1; i < stops.length; i++) {
+                    if (alt >= stops[i][0]) {
+                        const [h0, c0] = stops[i - 1], [h1, c1] = stops[i];
+                        const k = Math.max(0, Math.min(1, (h0 - alt) / (h0 - h1)));
+                        return 'rgb(' + c0.map((c, j) => Math.round(c + (c1[j] - c) * k)).join(',') + ')';
+                    }
+                }
+                return 'rgb(10,14,32)';
+            };
+            const sunAlt = (t) => SunCalc.getPosition(new Date(t), sc.lat, sc.lng).altitude * RAD;
+            const moonAlt = (t) => SunCalc.getMoonPosition(new Date(t), sc.lat, sc.lng).altitude * RAD;
+            const samples = [];
+            for (let t = a0; t <= a1; t += 10 * MIN) samples.push({ t, sun: sunAlt(t), moon: moonAlt(t) });
+
+            const ticks = [];
+            const first = new Date(a0); first.setMinutes(0, 0, 0);
+            for (let t = first.getTime() + HOUR; t < a1; t += HOUR) ticks.push(t);
+
+            const nowIn = sc.now >= a0 && sc.now <= a1;
+            const totalH = H + 20 + (nowIn ? 16 : 0);
+            out.push('<svg class="ht-svg" viewBox="0 0 ' + W + ' ' + totalH + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + T('Tonight') + '">');
+            out.push('<defs>');
+            out.push('<linearGradient id="htSky" x1="0" x2="1" y1="0" y2="0">'
+                + samples.map(s => '<stop offset="' + ((s.t - a0) / span).toFixed(4) + '" stop-color="' + skyAt(s.sun) + '"/>').join('')
+                + '</linearGradient>');
+            out.push('<linearGradient id="htShade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>');
+            out.push('<radialGradient id="htSun" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.6" stop-color="#f6c36a"/><stop offset="1" stop-color="#e8a04a"/></radialGradient>');
+            out.push('<filter id="htBlur" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="4.5"/></filter>');
+            out.push('<clipPath id="htClip"><rect x="0" y="0" width="' + W + '" height="' + H + '" rx="6"/></clipPath>');
+            out.push('</defs>');
+            out.push('<g clip-path="url(#htClip)">');
+            out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#htSky)"/>');
+            out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="url(#htShade)"/>');
+
+            // A few stars where the sky is dark. The date seeds them, so they
+            // stay put between refreshes.
+            let seed = Math.floor(sc.from / 86400000) % 2147483647 || 1;
+            const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+            for (let i = 0; i < 40; i++) {
+                const t = a0 + rnd() * span, y = rnd() * H * 0.92, r = 0.5 + rnd() * 0.9;
+                if (sunAlt(t) > -12) continue;
+                out.push('<circle cx="' + f(x(t)) + '" cy="' + f(y) + '" r="' + f(r) + '" fill="#fff" opacity="' + f(0.35 + rnd() * 0.5) + '"/>');
+            }
+
+            // Sunset and sunrise as half discs on the horizon.
+            for (const t of [sc.from, sc.to])
+                out.push('<circle cx="' + f(x(t)) + '" cy="' + H + '" r="24" fill="url(#htSun)"/>');
+
+            // Clouds: two ellipses per hour and layer, with the forecast cover
+            // as the opacity. The blur merges neighbouring hours.
+            const hourW = W * HOUR / span;
+            const rows = [['high', 0.17, 7], ['mid', 0.4, 11], ['low', 0.63, 14]];
+            out.push('<g filter="url(#htBlur)">');
+            for (const h of sc.hours) {
+                const cx = x(h.t + HOUR / 2);
+                for (const [k, yk, ry] of rows) {
+                    const v = h[k];
+                    if (v == null || v < 4) continue;
+                    const op = Math.min(0.85, (v / 100) * (k === 'high' ? 0.7 : 0.85));
+                    const j = (rnd() - 0.5) * ry * 0.8;
+                    out.push('<ellipse cx="' + f(cx - hourW * 0.2) + '" cy="' + f(H * yk + j) + '" rx="' + f(hourW * 0.75) + '" ry="' + ry + '" fill="#dfe6f5" opacity="' + f(op) + '"/>');
+                    out.push('<ellipse cx="' + f(cx + hourW * 0.25) + '" cy="' + f(H * yk - j * 0.6) + '" rx="' + f(hourW * 0.6) + '" ry="' + f(ry * 0.8) + '" fill="#dfe6f5" opacity="' + f(op * 0.8) + '"/>');
+                }
+            }
+            out.push('</g>');
+
+            // Start and end of astronomical night: thin lines on the sky.
+            if (sc.darkFrom != null) {
+                for (const t of [sc.darkFrom, sc.darkTo])
+                    out.push('<line x1="' + f(x(t)) + '" x2="' + f(x(t)) + '" y1="0" y2="' + H + '" stroke="#fff" stroke-opacity="0.3" stroke-width="1"/>');
+            }
+
+            // Now, under the moon and the labels.
+            if (nowIn) out.push('<line x1="' + f(x(sc.now)) + '" x2="' + f(x(sc.now)) + '" y1="0" y2="' + H + '" stroke="#ffd54f" stroke-width="1.6"/>');
+
+            // The moon's altitude through the night, dashed while it is up.
+            const yMoon = (alt) => H - Math.max(0, alt) / 80 * H * 0.9;
+            let d = '', pen = false;
+            for (const s of samples) {
+                if (s.moon > 0) { d += (pen ? 'L' : 'M') + f(x(s.t)) + ' ' + f(yMoon(s.moon)); pen = true; } else pen = false;
+            }
+            if (d) out.push('<path d="' + d + '" fill="none" stroke="#dfe3f0" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="4 4"/>');
+
+            // The moon icon where it rises. If the moon is already up at
+            // sunset, the icon goes where it stands highest.
+            let moonT = null, moonLabel = null;
+            if (sc.moonRise != null) { moonT = sc.moonRise; moonLabel = this._t('Moonrise {t}', { t: fmt(sc.moonRise) }); }
+            else if (sc.moonUp.length) {
+                const up = samples.filter(s => s.moon > 0 && s.t >= sc.from && s.t <= sc.to);
+                if (up.length) moonT = up.reduce((a, b) => b.moon > a.moon ? b : a).t;
+                moonLabel = sc.moonSet != null ? this._t('Moonset {t}', { t: fmt(sc.moonSet) }) : this._t('Moon up all night');
+            }
+            if (moonT != null) {
+                const mr = 12;
+                const mx = x(moonT), my = Math.max(mr + 3, Math.min(H - mr - 3, yMoon(moonAlt(moonT)) - (sc.moonRise != null ? mr + 2 : 0)));
+                out.push(this._moonPhaseSvg(mx, my, mr, sc.illum / 100, sc.phase, sc.lat));
+                const right = mx < W * 0.55, tx = right ? mx + mr + 6 : mx - mr - 6, anchor = right ? 'start' : 'end';
+                out.push('<text x="' + f(tx) + '" y="' + f(my - 1) + '" font-size="12" font-weight="600" fill="#f4f6fb" text-anchor="' + anchor + '">' + esc(moonLabel) + '</text>');
+                out.push('<text x="' + f(tx) + '" y="' + f(my + 12) + '" font-size="11" fill="#aab4cf" text-anchor="' + anchor + '">' + T('{p}% lit', { p: sc.illum }) + '</text>');
+            }
+
+            // "Night starts" and "Night ends" labels on the sky.
+            const pill = (px, py, text, anchor) => {
+                const w = text.length * 6.3 + 14, left = anchor === 'end' ? px - w : px;
+                const cl = Math.max(2, Math.min(W - w - 2, left));
+                out.push('<rect x="' + f(cl) + '" y="' + f(py) + '" width="' + f(w) + '" height="20" rx="6" fill="#0a0e1e" fill-opacity="0.7"/>');
+                out.push('<text x="' + f(cl + 7) + '" y="' + f(py + 14) + '" font-size="12" font-weight="600" fill="#f4f6fb">' + esc(text) + '</text>');
+            };
+            if (sc.darkFrom != null) {
+                pill(x(sc.darkFrom) - 4, 8, this._t('Night starts {t}', { t: fmt(sc.darkFrom) }), 'start');
+                pill(x(sc.darkTo) - 6, H * 0.42, this._t('Night ends {t}', { t: fmt(sc.darkTo) }), 'end');
+            }
+            out.push('</g>');
+
+            // Hour axis, with a label every 2 h (every 3 h on long nights).
+            out.push('<line x1="0" x2="' + W + '" y1="' + H + '" y2="' + H + '" stroke="#8a93ad" stroke-opacity="0.6"/>');
+            const every = span > 14 * HOUR ? 3 : 2;
+            for (const t of ticks) {
+                const hr = new Date(t).getHours();
+                const major = hr % every === 0;
+                out.push('<line x1="' + f(x(t)) + '" x2="' + f(x(t)) + '" y1="' + H + '" y2="' + (H + (major ? 5 : 3)) + '" stroke="#8a93ad" stroke-opacity="0.7"/>');
+                if (major) out.push('<text x="' + f(Math.max(8, Math.min(W - 8, x(t)))) + '" y="' + (H + 16) + '" font-size="11" fill="#aab4cf" text-anchor="middle">' + String(hr).padStart(2, '0') + '</text>');
+            }
+            if (nowIn) {
+                const nx = Math.max(24, Math.min(W - 24, x(sc.now)));
+                out.push('<text x="' + f(nx) + '" y="' + (totalH - 3) + '" font-size="11" font-weight="600" fill="#ffd54f" text-anchor="middle">' + T('now {t}', { t: fmt(sc.now) }) + '</text>');
+            }
+            out.push('</svg>');
+            return out.join('');
+        },
+
+        /// The moon's lit shape at (cx, cy): the outer limb on the lit side
+        /// and the terminator as a half ellipse. Waxing is lit on the right
+        /// in the northern hemisphere and on the left in the southern.
+        _moonPhaseSvg(cx, cy, r, fraction, phase, lat) {
+            const f = (v) => (Math.round(v * 100) / 100).toString();
+            const litRight = (phase < 0.5) !== (lat < 0);
+            const rx = r * Math.abs(1 - 2 * fraction);
+            const outer = litRight ? 1 : 0;
+            const inner = (fraction < 0.5) === litRight ? 0 : 1;
+            const top = f(cx) + ' ' + f(cy - r), bottom = f(cx) + ' ' + f(cy + r);
+            return '<circle cx="' + f(cx) + '" cy="' + f(cy) + '" r="' + r + '" fill="#1c2238" stroke="#3a4260" stroke-width="0.8"/>'
+                + (fraction > 0.01 ? '<path d="M' + top + ' A' + r + ' ' + r + ' 0 0 ' + outer + ' ' + bottom
+                    + ' A' + f(rx) + ' ' + r + ' 0 0 ' + inner + ' ' + top + 'Z" fill="#eef0e6"/>' : '');
         },
 
         /// "38 min", "2h14", "now".
