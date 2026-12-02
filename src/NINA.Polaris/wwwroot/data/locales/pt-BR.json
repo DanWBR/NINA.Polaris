@@ -5728,5 +5728,13 @@
   "Low|cloud layer": "Baixas",
   "Automatic (from the stars)": "Automático (pelas estrelas)",
   "Automatic until you measure": "Automático até você medir",
-  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "A imagem não tem estrelas suficientes para o balanço automático, então a cor fica como está. Experimente PCC ou SPCC."
+  "There are too few stars in the image for the automatic balance, so the colour is left as it is. Try PCC or SPCC.": "A imagem não tem estrelas suficientes para o balanço automático, então a cor fica como está. Experimente PCC ou SPCC.",
+  "Dust mote removal": "Remoção de manchas de poeira",
+  "Dust motes": "Manchas de poeira",
+  "Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.": "Manchas de poeira: localize as sombras circulares difusas da poeira no céu e corrija-as por divisão, usando o céu ao redor como referência. Veja o resultado na prévia em tempo real.",
+  "Analysing...": "Analisando...",
+  "Sensitivity": "Sensibilidade",
+  "Min size": "Tamanho mínimo",
+  "Sensitivity sets how deep a shadow counts as a mote. Min size and feather are a percent of the long side; feather softens the correction edge. Strength scales how much is applied. The blue circles mark what will be corrected.": "A sensibilidade define o quanto uma sombra precisa escurecer a imagem para ser detectada como mancha. O tamanho mínimo e a suavização são porcentagens do lado mais longo da imagem. A suavização ameniza as bordas da correção e a força define a intensidade do efeito. Os círculos azuis indicam o que será corrigido.",
+  "No motes": "Nenhuma mancha"
 }

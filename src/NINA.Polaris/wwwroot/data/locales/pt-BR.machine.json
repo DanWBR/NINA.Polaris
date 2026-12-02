@@ -3613,5 +3613,13 @@
   "Rain": true,
   "Dew": true,
   "Temperature within 2 °C of the dew point": true,
-  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": true
+  "Cloud cover in %, hour by hour from sunset to sunrise; the highlighted hours are astronomical night. Tap or hover an hour for humidity, dew spread and wind.": true,
+  "Dust mote removal": true,
+  "Dust motes": true,
+  "Dust motes: find the soft circular dust shadows on the sky and divide them out from the surrounding sky, with a live preview.": true,
+  "Analysing...": true,
+  "Sensitivity": true,
+  "Min size": true,
+  "Sensitivity sets how deep a shadow counts as a mote. Min size and feather are a percent of the long side; feather softens the correction edge. Strength scales how much is applied. The blue circles mark what will be corrected.": true,
+  "No motes": true
 }
