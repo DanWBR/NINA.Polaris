@@ -1556,6 +1556,7 @@ app.MapSwitchEndpoints();
 app.MapFlatDeviceEndpoints();
 app.MapDomeEndpoints();
 app.MapWeatherEndpoints();
+app.MapSafetyMonitorEndpoints();
 app.MapGuiderEndpoints();
 app.MapSimulatorEndpoints();
 app.MapIndiWebEndpoints();

@@ -9382,7 +9382,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <span class="equip-accessories-caret">▸</span>
                         <strong>Accessories</strong>
                         <span class="text-muted"
-                              x-text="accessoryCount() + ' configured · Rotator, Flat Panel, Dome, Weather, Power Box'"></span>
+                              x-text="accessoryCount() + ' configured · Rotator, Flat Panel, Dome, Weather, Safety Monitor, Power Box'"></span>
                     </summary>
                     <div class="equip-grid equip-accessories-grid">
 
@@ -9574,14 +9574,37 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <div class="equip-card-header">
                             <span class="equip-card-icon">&#x2601;&#xFE0F;</span>
                             <span class="equip-card-title">Weather</span>
-                            <span class="equip-status-dot" :class="weather.connected ? (weather.safe ? 'connected' : 'warn') : 'disconnected'"></span>
+                            <span class="equip-status-dot" :class="weather.connected ? (weather.safe === false ? 'warn' : 'connected') : 'disconnected'"></span>
                         </div>
                         <div class="equip-card-body">
+                            <!-- Driver picker: INDI weather drivers or Alpaca
+                                 ObservingConditions. Hidden until Alpaca
+                                 Discover has been run, like the rotator's. -->
+                            <div class="equip-driver-row" x-show="weatherDrivers.length > 1">
+                                <label class="equip-driver-label">Driver</label>
+                                <select class="equip-select equip-driver-select"
+                                        @change="weatherDriver = $event.target.value; weatherVendorDevices = []; equipWeatherChoice = ''; if (weatherDriver !== 'indi') detectWeatherDevices()">
+                                    <template x-for="d in weatherDrivers" :key="d.id">
+                                        <option :value="d.id" :disabled="!d.available"
+                                                :selected="weatherDriver === d.id"
+                                                x-text="d.name + (d.available ? '' : ' (not discovered)')"></option>
+                                    </template>
+                                </select>
+                            </div>
                             <div class="equip-select-row">
-                                <select class="equip-select" x-model="equipWeatherChoice">
+                                <select class="equip-select" x-model="equipWeatherChoice" x-show="weatherDriver === 'indi'">
                                     <option value="">Select device</option>
                                     <template x-for="dev in devices" :key="'wx-'+dev.name">
                                         <option :value="dev.name" x-text="dev.name + (dev.driver ? ' (' + dev.driver + ')' : '')"></option>
+                                    </template>
+                                </select>
+                                <select class="equip-select" x-show="weatherDriver !== 'indi'"
+                                        @change="equipWeatherChoice = $event.target.value"
+                                        :disabled="weatherDiscovering">
+                                    <option value="" x-text="weatherDiscovering ? 'Detecting…' : (weatherVendorDevices.length ? 'Select device' : 'No devices found')"></option>
+                                    <template x-for="w in weatherVendorDevices" :key="'wxa-'+w.id">
+                                        <option :value="w.id" :selected="equipWeatherChoice === w.id"
+                                                x-text="w.model + ' (' + w.detail + ')'"></option>
                                     </template>
                                 </select>
                                 <button class="btn btn-sm btn-primary" @click="equipConnectWeather()"
@@ -9592,7 +9615,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                             <div class="equip-detail" x-show="weather.connected">
                                 <div class="equip-detail-name">
                                     <span x-text="weather.name"></span>
-                                    <span :class="weather.safe ? 'text-ok' : 'text-danger'" style="margin-left: 12px;"
+                                    <span x-show="weather.safe !== null" :class="weather.safe ? 'text-ok' : 'text-danger'" style="margin-left: 12px;"
                                           x-text="weather.safe ? '✓ SAFE' : '⚠ UNSAFE'"></span>
                                 </div>
                                 <div class="equip-detail-props">
@@ -9612,6 +9635,51 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                     <button class="btn btn-sm" @click="weatherRefresh()">Refresh</button>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Safety Monitor (Alpaca SafetyMonitor). While it is
+                         connected, the sequencer's Safety trigger and Loop
+                         While Safe stop the run when it says unsafe or stops
+                         answering. -->
+                    <div class="equip-card">
+                        <div class="equip-card-header">
+                            <span class="equip-card-icon">&#x1F6E1;&#xFE0F;</span>
+                            <span class="equip-card-title">Safety Monitor</span>
+                            <span class="equip-status-dot" :class="safety.connected ? (safety.safe === false ? 'warn' : 'connected') : 'disconnected'"></span>
+                        </div>
+                        <div class="equip-card-body">
+                            <div class="equip-select-row">
+                                <select class="equip-select"
+                                        @focus="if (!safetyDevices.length && !safetyDiscovering) detectSafetyMonitors()"
+                                        @change="equipSafetyChoice = $event.target.value"
+                                        :disabled="safetyDiscovering || safety.connected">
+                                    <option value="" x-text="safetyDiscovering ? 'Detecting…' : (safetyDevices.length ? 'Select device' : 'Run Alpaca Discover to find safety monitors')"></option>
+                                    <template x-if="equipSafetyChoice && !safetyDevices.some(d => d.id === equipSafetyChoice)">
+                                        <option :value="equipSafetyChoice" selected x-text="equipSafetyChoice"></option>
+                                    </template>
+                                    <template x-for="d in safetyDevices" :key="'sm-'+d.id">
+                                        <option :value="d.id" :selected="equipSafetyChoice === d.id"
+                                                x-text="d.model + ' (' + d.detail + ')'"></option>
+                                    </template>
+                                </select>
+                                <button class="btn btn-sm btn-primary" @click="equipConnectSafety()"
+                                        :disabled="!equipSafetyChoice || safety.connected">Connect</button>
+                                <button class="btn btn-sm btn-danger" @click="equipDisconnectSafety()"
+                                        :disabled="!safety.connected && !safety.name">Disconnect</button>
+                            </div>
+                            <div class="equip-detail" x-show="safety.connected || safety.name">
+                                <div class="equip-detail-name">
+                                    <span x-text="safety.name"></span>
+                                    <span x-show="safety.safe !== null" :class="safety.safe ? 'text-ok' : 'text-danger'" style="margin-left: 12px;"
+                                          x-text="safety.safe ? '✓ SAFE' : '⚠ UNSAFE'"></span>
+                                </div>
+                                <div class="equip-detail-props" x-show="!safety.connected">
+                                    <span class="text-danger">Not answering. A sequence with a Safety trigger stops while it is like this.</span>
+                                </div>
+                                <div class="equip-detail-props text-muted" x-show="safety.error" x-text="safety.error"></div>
+                            </div>
+                            <p class="equip-driver-hint" x-show="!safety.connected && !safety.name">A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.</p>
                         </div>
                     </div>
 
@@ -26897,7 +26965,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261202-tonightscene"></script>
+    <script src="/js/app.js?v=20261202-safetymonitor"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
     <script src="/js/tour.js?v=20261128-onebar"></script>

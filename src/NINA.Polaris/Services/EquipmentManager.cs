@@ -72,7 +72,17 @@ public class EquipmentManager : IDisposable {
     public string? RotatorDriver { get; private set; }
     public IndiFlatDevice? FlatDevice { get; private set; }
     public IndiDome? Dome { get; private set; }
-    public IndiWeather? Weather { get; private set; }
+    /// <summary>Weather station: an INDI weather driver or an Alpaca
+    /// ObservingConditions device.</summary>
+    public IWeatherDevice? Weather { get; private set; }
+    /// <summary>Driver kind currently bound to <see cref="Weather"/>:
+    /// <c>indi</c> or <c>alpaca</c>.</summary>
+    public string? WeatherDriver { get; private set; }
+    /// <summary>Safety monitor (ASCOM ISafetyMonitor over Alpaca). Null when
+    /// none is selected.</summary>
+    public ISafetyMonitorDevice? SafetyMonitor { get; private set; }
+    /// <summary>Driver kind currently bound to <see cref="SafetyMonitor"/>.</summary>
+    public string? SafetyMonitorDriver { get; private set; }
     /// <summary>Currently-selected power box / switch hub (ISwitchV2
     /// semantics). Multi-driver like the filter wheel: INDI power drivers,
     /// ASCOM-COM ISwitchV2, or Alpaca <c>/switch/</c>.</summary>
@@ -1084,12 +1094,68 @@ public class EquipmentManager : IDisposable {
         return Dome;
     }
 
-    public IndiWeather SelectWeather(string deviceName) {
+    public IWeatherDevice SelectWeather(string deviceName)
+        => SelectWeather("indi", deviceName);
+
+    /// <summary>Select a weather station by driver kind: an INDI device name,
+    /// or an Alpaca ObservingConditions <c>host:port[:devnum]</c>.</summary>
+    public IWeatherDevice SelectWeather(string driver, string deviceId) {
+        driver = (driver ?? "indi").Trim().ToLowerInvariant();
         var previousWeather = Weather;
-        Weather = new IndiWeather(_indiClient, deviceName);
+        Weather = driver switch {
+            "indi" => new IndiWeather(_indiClient, deviceId),
+            "alpaca" => AlpacaWeather.FromDeviceId(deviceId),
+            _ => throw new NotSupportedException(
+                $"Weather driver '{driver}' is not implemented yet. Use 'indi' or 'alpaca'."),
+        };
+        WeatherDriver = driver;
         ReleaseReplacedDevice(previousWeather);
-        _logger.LogInformation("Weather selected: {Name}", deviceName);
+        _logger.LogInformation("Weather selected: driver={Driver}, id={DeviceId}", driver, deviceId);
         return Weather;
+    }
+
+    /// <summary>Select a safety monitor. Only Alpaca is implemented: INDI
+    /// has no separate safety device, and its weather drivers' status is
+    /// read from the weather station instead.</summary>
+    public ISafetyMonitorDevice SelectSafetyMonitor(string driver, string deviceId) {
+        driver = (driver ?? "alpaca").Trim().ToLowerInvariant();
+        var previous = SafetyMonitor;
+        SafetyMonitor = driver switch {
+            "alpaca" => AlpacaSafetyMonitor.FromDeviceId(deviceId),
+            _ => throw new NotSupportedException(
+                $"Safety monitor driver '{driver}' is not implemented yet. Use 'alpaca'."),
+        };
+        SafetyMonitorDriver = driver;
+        ReleaseReplacedDevice(previous);
+        _logger.LogInformation("Safety monitor selected: driver={Driver}, id={DeviceId}", driver, deviceId);
+        return SafetyMonitor;
+    }
+
+    /// <summary>Forget the safety monitor, so that a monitor the user
+    /// disconnected on purpose doesn't read as one that went away.</summary>
+    public void ClearSafetyMonitor() {
+        var previous = SafetyMonitor;
+        SafetyMonitor = null;
+        SafetyMonitorDriver = null;
+        ReleaseReplacedDevice(previous);
+    }
+
+    public IReadOnlyList<DiscoveredCamera> GetDiscoveredWeatherFor(string driver) {
+        driver = (driver ?? "").Trim().ToLowerInvariant();
+        return driver == "alpaca"
+            ? _alpacaCache.ByType("ObservingConditions")
+                .Select(d => new DiscoveredCamera(d.DeviceId, d.DeviceName, d.ServerName))
+                .ToList()
+            : Array.Empty<DiscoveredCamera>();
+    }
+
+    public IReadOnlyList<DiscoveredCamera> GetDiscoveredSafetyMonitorsFor(string driver) {
+        driver = (driver ?? "").Trim().ToLowerInvariant();
+        return driver == "alpaca"
+            ? _alpacaCache.ByType("SafetyMonitor")
+                .Select(d => new DiscoveredCamera(d.DeviceId, d.DeviceName, d.ServerName))
+                .ToList()
+            : Array.Empty<DiscoveredCamera>();
     }
 
     public Dictionary<string, object> GetEquipmentStatus() {
@@ -1439,7 +1505,18 @@ public class EquipmentManager : IDisposable {
                 cloudCover = Safe(Weather.CloudCover),
                 rainRate = Safe(Weather.RainRate),
                 skyQuality = Safe(Weather.SkyQuality),
-                safe = Weather.IsSafe
+                safe = Weather.IsSafe,
+                driver = WeatherDriver
+            };
+        }
+
+        if (SafetyMonitor != null) {
+            status["safety"] = new {
+                name = SafetyMonitor.DeviceName,
+                connected = SafetyMonitor.IsConnected,
+                safe = SafetyMonitor.IsSafe,
+                driver = SafetyMonitorDriver,
+                error = (SafetyMonitor as AlpacaSafetyMonitor)?.LastError
             };
         }
 
@@ -1501,7 +1578,8 @@ public class EquipmentManager : IDisposable {
             || ReferenceEquals(previous, Rotator)
             || ReferenceEquals(previous, FlatDevice)
             || ReferenceEquals(previous, Dome)
-            || ReferenceEquals(previous, Weather)) return;
+            || ReferenceEquals(previous, Weather)
+            || ReferenceEquals(previous, SafetyMonitor)) return;
 
         if (previous is IDisposable disposable) {
             try {

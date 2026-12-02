@@ -5757,5 +5757,17 @@
   "{p}% lit": "{p} % beleuchtet",
   "Night starts {t}": "Nachtbeginn {t}",
   "Night ends {t}": "Nachtende {t}",
-  "now {t}": "jetzt {t}"
+  "now {t}": "jetzt {t}",
+  "Weather connected: {name}": "Wetterstation verbunden: {name}",
+  "Weather connection failed": "Verbindung zur Wetterstation fehlgeschlagen",
+  "Safety monitor connected: {name}": "Sicherheitsmonitor verbunden: {name}",
+  "Safety monitor connection failed": "Verbindung zum Sicherheitsmonitor fehlgeschlagen",
+  "Safety monitor disconnected": "Sicherheitsmonitor getrennt",
+  "Safety monitor disconnect failed": "Trennen des Sicherheitsmonitors fehlgeschlagen",
+  "Use the safety monitor": "Sicherheitsmonitor verwenden",
+  "Stops when the safety monitor in RIGS says it is unsafe or stops answering, or when an INDI weather station reports Alert.": "Hält an, wenn der Sicherheitsmonitor in RIGS „unsicher“ meldet oder nicht mehr antwortet, oder wenn eine INDI-Wetterstation Alert meldet.",
+  "Safety Monitor": "Sicherheitsmonitor",
+  "Not answering. A sequence with a Safety trigger stops while it is like this.": "Antwortet nicht. Eine Sequenz mit dem Safety-Trigger hält an, solange das so bleibt.",
+  "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "Eine Sequenz mit dem Safety-Trigger oder mit Loop While Safe hält an, wenn der Monitor „unsicher“ meldet oder nicht mehr antwortet.",
+  "Run Alpaca Discover to find safety monitors": "Führen Sie Alpaca Discover aus, um Sicherheitsmonitore zu finden"
 }

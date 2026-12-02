@@ -6070,5 +6070,17 @@
   "{p}% lit": "освещено {p}%",
   "Night starts {t}": "Начало ночи {t}",
   "Night ends {t}": "Конец ночи {t}",
-  "now {t}": "сейчас {t}"
+  "now {t}": "сейчас {t}",
+  "Weather connected: {name}": "Метеостанция подключена: {name}",
+  "Weather connection failed": "Не удалось подключить метеостанцию",
+  "Safety monitor connected: {name}": "Монитор безопасности подключён: {name}",
+  "Safety monitor connection failed": "Не удалось подключить монитор безопасности",
+  "Safety monitor disconnected": "Монитор безопасности отключён",
+  "Safety monitor disconnect failed": "Не удалось отключить монитор безопасности",
+  "Use the safety monitor": "Использовать монитор безопасности",
+  "Stops when the safety monitor in RIGS says it is unsafe or stops answering, or when an INDI weather station reports Alert.": "Останавливается, когда монитор безопасности из RIGS сообщает, что небезопасно, или перестаёт отвечать, либо когда метеостанция INDI переходит в Alert.",
+  "Safety Monitor": "Монитор безопасности",
+  "Not answering. A sequence with a Safety trigger stops while it is like this.": "Не отвечает. Последовательность с триггером Safety останавливается, пока это так.",
+  "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "Последовательность с триггером Safety или с Loop While Safe останавливается, когда монитор сообщает, что небезопасно, или перестаёт отвечать.",
+  "Run Alpaca Discover to find safety monitors": "Запустите Alpaca Discover, чтобы найти мониторы безопасности"
 }

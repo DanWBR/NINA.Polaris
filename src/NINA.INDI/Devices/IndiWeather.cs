@@ -14,10 +14,11 @@
 
 using NINA.INDI.Client;
 using NINA.INDI.Protocol;
+using NINA.Image.Interfaces;
 
 namespace NINA.INDI.Devices;
 
-public class IndiWeather : IDisposable {
+public class IndiWeather : IWeatherDevice, IDisposable {
     private readonly IndiClient _client;
 
     public string DeviceName { get; }
@@ -33,11 +34,14 @@ public class IndiWeather : IDisposable {
     public double RainRate => _client.GetNumber(DeviceName, "WEATHER_PARAMETERS", "WEATHER_RAIN_HOUR");
     public double SkyQuality => _client.GetNumber(DeviceName, "WEATHER_PARAMETERS", "WEATHER_SQM");
 
-    public bool IsSafe {
+    /// <summary>The driver's overall WEATHER_STATUS. Alert (a parameter in
+    /// its danger range) is unsafe; Ok and Busy (a warning) are safe. Null
+    /// when the driver has no WEATHER_STATUS or hasn't evaluated it yet.</summary>
+    public bool? IsSafe {
         get {
             var prop = _client.GetProperty(DeviceName, "WEATHER_STATUS");
-            if (prop == null) return false;
-            return prop.State == IndiPropertyState.Ok;
+            if (prop == null || prop.State == IndiPropertyState.Idle) return null;
+            return prop.State != IndiPropertyState.Alert;
         }
     }
 

@@ -114,7 +114,8 @@ public class CenterAfterDriftTrigger : SequenceTrigger {
 
 /// <summary>
 /// Watchdog that flips <see cref="SequenceContext.AbortRequested"/> when the
-/// weather goes out of bounds or critical equipment disconnects mid-run.
+/// safety monitor or the weather station says it is unsafe, the weather goes
+/// out of bounds, or critical equipment disconnects mid-run.
 /// Containers honour AbortRequested between every step.
 /// </summary>
 public class SafetyTrigger : SequenceTrigger {
@@ -123,6 +124,10 @@ public class SafetyTrigger : SequenceTrigger {
     public double? MaxWindSpeedKph { get; set; } = 50;
     /// <summary>If true, abort when the mount reports disconnected.</summary>
     public bool RequireMountConnected { get; set; } = true;
+    /// <summary>If true, abort when the safety monitor says it is unsafe or
+    /// stops answering, or when the weather station's own status is unsafe
+    /// (see <see cref="SafetyState"/>).</summary>
+    public bool UseSafetyMonitor { get; set; } = true;
 
     public override Task<bool> ShouldFireAsync(SequenceContext ctx, CancellationToken ct) {
         // We "fire" once when conditions go bad; the actual ExecuteAsync sets the abort.
@@ -143,6 +148,8 @@ public class SafetyTrigger : SequenceTrigger {
     private string? EvaluateUnsafe(SequenceContext ctx) {
         if (RequireMountConnected && (ctx.Equipment.Telescope == null || !ctx.Equipment.Telescope.IsConnected))
             return "Mount disconnected";
+        if (UseSafetyMonitor && SafetyState.UnsafeReason(ctx.Equipment) is string unsafeReason)
+            return unsafeReason;
         var w = ctx.Equipment.Weather;
         if (w == null) return null;
         if (MaxCloudCoverPercent.HasValue && w.CloudCover > MaxCloudCoverPercent.Value)

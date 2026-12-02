@@ -186,6 +186,11 @@ public static class EquipmentEndpoints {
                 r.FlatDevice = update.FlatDevice;
                 r.Dome = update.Dome;
                 r.Weather = update.Weather;
+                if (!string.IsNullOrWhiteSpace(update.WeatherDriver))
+                    r.WeatherDriver = update.WeatherDriver;
+                r.SafetyMonitor = update.SafetyMonitor;
+                if (!string.IsNullOrWhiteSpace(update.SafetyMonitorDriver))
+                    r.SafetyMonitorDriver = update.SafetyMonitorDriver;
                 r.Switch = update.Switch;
                 if (!string.IsNullOrWhiteSpace(update.SwitchDriver))
                     r.SwitchDriver = update.SwitchDriver;

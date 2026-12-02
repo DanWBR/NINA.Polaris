@@ -39,7 +39,8 @@ public static class WeatherEndpoints {
                 cloudCover = Safe(equip.Weather.CloudCover),
                 rainRate = Safe(equip.Weather.RainRate),
                 skyQuality = Safe(equip.Weather.SkyQuality),
-                safe = equip.Weather.IsSafe
+                safe = equip.Weather.IsSafe,
+                driver = equip.WeatherDriver
             });
         });
 
@@ -51,9 +52,28 @@ public static class WeatherEndpoints {
             return Results.Ok(new { status = "refreshing" });
         });
 
-        group.MapPost("/select/{deviceName}", (EquipmentManager equip, string deviceName) => {
-            equip.SelectWeather(deviceName);
-            return Results.Ok(new { selected = deviceName });
+        group.MapPost("/select/{deviceName}", (EquipmentManager equip, string deviceName, string? driver) => {
+            try {
+                equip.SelectWeather(driver ?? "indi", deviceName);
+                return Results.Ok(new { selected = deviceName, driver = driver ?? "indi" });
+            } catch (Exception ex) when (ex is NotSupportedException or ArgumentException) {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        // Alpaca ObservingConditions devices found by Alpaca Discover. INDI
+        // weather drivers are picked from the INDI device list instead.
+        group.MapGet("/discover", (EquipmentManager equip, string? driver) =>
+            Results.Ok(equip.GetDiscoveredWeatherFor(driver ?? "alpaca")));
+
+        group.MapGet("/drivers", (EquipmentManager equip) => {
+            var alpacaCount = equip.GetDiscoveredWeatherFor("alpaca").Count;
+            return Results.Ok(new List<CameraDriverInfo> {
+                new("indi", "INDI", true, "Any weather driver the running INDI server exposes."),
+                new("alpaca", "Alpaca (ASCOM)", alpacaCount > 0,
+                    alpacaCount > 0 ? $"ObservingConditions devices over HTTP. {alpacaCount} discovered."
+                                    : "Run Alpaca Discover in RIGS first to populate this list."),
+            });
         });
 
         group.MapPost("/connect", async (EquipmentManager equip) => {

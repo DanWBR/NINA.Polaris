@@ -612,6 +612,14 @@ public class EquipmentProfile {
     public string? FlatDevice { get; set; }
     public string? Dome { get; set; }
     public string? Weather { get; set; }
+    /// <summary>Weather station backend kind: <c>indi</c> (default) or
+    /// <c>alpaca</c> (ObservingConditions, <c>host:port[:devnum]</c>).</summary>
+    public string WeatherDriver { get; set; } = "indi";
+    /// <summary>Selected safety monitor device id (Alpaca
+    /// <c>host:port[:devnum]</c>). Null = none.</summary>
+    public string? SafetyMonitor { get; set; }
+    /// <summary>Safety monitor backend kind. Only <c>alpaca</c> today.</summary>
+    public string SafetyMonitorDriver { get; set; } = "alpaca";
     /// <summary>Selected power box / switch hub device id (INDI device
     /// name, ASCOM ProgID, or Alpaca <c>host:port[:devnum]</c>).</summary>
     public string? Switch { get; set; }

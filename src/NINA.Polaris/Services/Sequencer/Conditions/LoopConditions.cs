@@ -92,9 +92,10 @@ public class LoopUntilMoonSetsCondition : SequenceCondition {
 }
 
 /// <summary>
-/// Loop while every safety check holds. Today: cloud cover and wind speed
-/// from the weather device. Returns true (= keep looping) only when the
-/// weather is within bounds OR no weather device is connected.
+/// Loop while every safety check holds: the safety monitor's and the weather
+/// station's own verdict (see <see cref="SafetyState"/>), then cloud cover and
+/// wind speed from the weather device. Returns true (= keep looping) when
+/// nothing says it is unsafe, including when no device is connected.
 /// </summary>
 public class LoopWhileSafeCondition : SequenceCondition {
     public override string Type => "LoopWhileSafe";
@@ -102,8 +103,15 @@ public class LoopWhileSafeCondition : SequenceCondition {
     public double? MaxCloudCoverPercent { get; set; } = 50;
     /// <summary>Max wind speed in km/h allowed; null = ignore.</summary>
     public double? MaxWindSpeedKph { get; set; } = 40;
+    /// <summary>Stop looping when the safety monitor or the weather station
+    /// says it is unsafe.</summary>
+    public bool UseSafetyMonitor { get; set; } = true;
 
     public override Task<bool> StillTrueAsync(SequenceContext ctx, CancellationToken ct) {
+        if (UseSafetyMonitor && SafetyState.UnsafeReason(ctx.Equipment) is string reason) {
+            ctx.Logger.LogWarning("LoopWhileSafe: {Reason}", reason);
+            return Task.FromResult(false);
+        }
         var w = ctx.Equipment.Weather;
         if (w == null) return Task.FromResult(true);
         if (MaxCloudCoverPercent.HasValue && w.CloudCover > MaxCloudCoverPercent.Value) {

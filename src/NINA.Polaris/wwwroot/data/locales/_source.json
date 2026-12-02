@@ -5380,5 +5380,17 @@
   "{p}% lit": "",
   "Night starts {t}": "",
   "Night ends {t}": "",
-  "now {t}": ""
+  "now {t}": "",
+  "Weather connected: {name}": "",
+  "Weather connection failed": "",
+  "Safety monitor connected: {name}": "",
+  "Safety monitor connection failed": "",
+  "Safety monitor disconnected": "",
+  "Safety monitor disconnect failed": "",
+  "Use the safety monitor": "",
+  "Stops when the safety monitor in RIGS says it is unsafe or stops answering, or when an INDI weather station reports Alert.": "",
+  "Safety Monitor": "",
+  "Not answering. A sequence with a Safety trigger stops while it is like this.": "",
+  "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "",
+  "Run Alpaca Discover to find safety monitors": ""
 }

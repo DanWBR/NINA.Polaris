@@ -322,7 +322,8 @@ public class HardwareAutoConnectService : IHostedService {
             ("Rotator",      rig.Rotator,     async name => { var r = _equip.SelectRotator(rig.RotatorDriver ?? "indi", name); await r.ConnectAsync(ct); }),
             ("Flat panel",   rig.FlatDevice,  async name => { var p = _equip.SelectFlatDevice(name);                             await p.ConnectAsync(ct); }),
             ("Dome",         rig.Dome,        async name => { var d = _equip.SelectDome(name);                                   await d.ConnectAsync(ct); }),
-            ("Weather",      rig.Weather,     async name => { var w = _equip.SelectWeather(name);                                await w.ConnectAsync(ct); }),
+            ("Weather",      rig.Weather,     async name => { var w = _equip.SelectWeather(rig.WeatherDriver ?? "indi", name);   await w.ConnectAsync(ct); }),
+            ("Safety monitor", rig.SafetyMonitor, async name => { var m = _equip.SelectSafetyMonitor(rig.SafetyMonitorDriver ?? "alpaca", name); await m.ConnectAsync(ct); }),
             ("Power box",    rig.Switch,      async name => { var s = _equip.SelectSwitch(rig.SwitchDriver ?? "indi", name);     await s.ConnectAsync(ct); }),
         };
 
@@ -342,6 +343,8 @@ public class HardwareAutoConnectService : IHostedService {
                 "Filter wheel" => rig.FilterWheelDriver,
                 "Power box" => rig.SwitchDriver,
                 "Rotator" => rig.RotatorDriver,
+                "Weather" => rig.WeatherDriver,
+                "Safety monitor" => rig.SafetyMonitorDriver,
                 _        => "indi",
             });
             if (isIndi && !indiOk) {
