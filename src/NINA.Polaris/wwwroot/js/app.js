@@ -1648,6 +1648,17 @@ function ninaApp() {
         equipFlatChoice: '',
         equipDomeChoice: '',
         equipWeatherChoice: '',
+        // Weather station backend: INDI weather drivers or Alpaca
+        // ObservingConditions (found by Alpaca Discover).
+        weatherDriver: 'indi',
+        weatherDrivers: [{ id: 'indi', name: 'INDI', available: true }],
+        weatherVendorDevices: [],
+        weatherDiscovering: false,
+        // Safety monitor (Alpaca SafetyMonitor): the saved choice and the
+        // devices Alpaca Discover found.
+        equipSafetyChoice: '',
+        safetyDevices: [],
+        safetyDiscovering: false,
         equipSwitchChoice: '',
         equipSwitchDriver: 'indi',
         powerBoxDrivers: [{ id: 'indi', name: 'INDI', available: true }],
@@ -2623,11 +2634,13 @@ function ninaApp() {
 
         // Weather
         weather: {
-            connected: false, name: '', safe: false,
+            connected: false, name: '', safe: null,
             temperature: null, humidity: null, dewPoint: null,
             windSpeed: null, windGust: null, pressure: null,
             cloudCover: null, rainRate: null, skyQuality: null
         },
+        // safe: true / false, or null before the first reading.
+        safety: { connected: false, name: '', safe: null, error: null },
 
         // Guider (PHD2)
         guider: {
@@ -6468,6 +6481,7 @@ function ninaApp() {
             this.loadFocuserDrivers();
             this.loadFilterWheelDrivers();
             this.loadRotatorDrivers();
+            this.loadWeatherDrivers();
             this.loadPowerBoxDrivers();
             this.restoreMountPanel();
             this.restoreCameraPanel();
@@ -27627,6 +27641,15 @@ function ninaApp() {
             this.equipFlatChoice = rig.flatDevice || '';
             this.equipDomeChoice = rig.dome || '';
             this.equipWeatherChoice = rig.weather || '';
+            this.weatherDriver = rig.weatherDriver || 'indi';
+            if (this.weatherDriver !== 'indi') {
+                this.weatherVendorDevices = [];
+                try { this.detectWeatherDevices(); } catch (e) {}
+            }
+            this.equipSafetyChoice = rig.safetyMonitor || '';
+            if (this.equipSafetyChoice) {
+                try { this.detectSafetyMonitors(); } catch (e) {}
+            }
             this.equipSwitchChoice = rig.switch || '';
             this.equipSwitchDriver = rig.switchDriver || 'indi';
             if (this.equipSwitchDriver !== 'indi') {
@@ -28464,6 +28487,7 @@ function ninaApp() {
             if (this.equipFlatChoice)    n++;
             if (this.equipDomeChoice)    n++;
             if (this.equipWeatherChoice) n++;
+            if (this.equipSafetyChoice)  n++;
             if (this.equipSwitchChoice)  n++;
             return n;
         },
@@ -28522,6 +28546,8 @@ function ninaApp() {
                 flatDevice: this.equipFlatChoice || rig.flatDevice,
                 dome: this.equipDomeChoice || rig.dome,
                 weather: this.equipWeatherChoice || rig.weather,
+                weatherDriver: this.weatherDriver || rig.weatherDriver || 'indi',
+                safetyMonitor: this.equipSafetyChoice || rig.safetyMonitor,
                 switch: this.equipSwitchChoice || rig.switch,
                 switchDriver: this.equipSwitchDriver || rig.switchDriver || 'indi',
                 coolerTargetTemperature: this.equipCoolerTarget,
@@ -38873,6 +38899,7 @@ function ninaApp() {
                 { has: () => !!this.equipFlatChoice && !this.flatDevice?.connected, fn: () => this.equipConnectFlat() },
                 { has: () => !!this.equipDomeChoice && !this.dome?.connected, fn: () => this.equipConnectDome() },
                 { has: () => !!this.equipWeatherChoice && !this.weather?.connected, fn: () => this.equipConnectWeather() },
+                { has: () => !!this.equipSafetyChoice && !this.safety?.connected, fn: () => this.equipConnectSafety() },
                 { has: () => !!this.equipSwitchChoice && !this.powerBox?.connected, fn: () => this.equipConnectSwitch() },
             ];
             const todo = steps.filter(s => s.has());
@@ -38888,6 +38915,7 @@ function ninaApp() {
         async equipDisconnectAll() {
             const steps = [
                 { has: () => !!this.powerBox?.connected, fn: () => this.equipDisconnectSwitch() },
+                { has: () => !!this.safety?.connected, fn: () => this.equipDisconnectSafety() },
                 { has: () => !!this.weather?.connected, fn: () => this.equipDisconnectWeather() },
                 { has: () => !!this.dome?.connected, fn: () => this.equipDisconnectDome() },
                 { has: () => !!this.flatDevice?.connected, fn: () => this.equipDisconnectFlat() },
@@ -47045,23 +47073,83 @@ function ninaApp() {
         },
 
         // --- Weather ---
+        async loadWeatherDrivers() {
+            try {
+                this.weatherDrivers = await this.apiGet('/api/weather/drivers');
+            } catch (e) {
+                this.weatherDrivers = [{ id: 'indi', name: 'INDI', available: true }];
+            }
+        },
+        async detectWeatherDevices() {
+            this.weatherDiscovering = true;
+            try {
+                this.weatherVendorDevices = await this.apiGet(
+                    `/api/weather/discover?driver=${encodeURIComponent(this.weatherDriver)}`) || [];
+            } catch (e) {
+                this.weatherVendorDevices = [];
+            } finally { this.weatherDiscovering = false; }
+        },
         async equipConnectWeather() {
             if (!this.equipWeatherChoice) return;
             try {
-                await this.apiPost(`/api/weather/select/${encodeURIComponent(this.equipWeatherChoice)}`);
+                const qs = this.weatherDriver && this.weatherDriver !== 'indi'
+                    ? `?driver=${encodeURIComponent(this.weatherDriver)}` : '';
+                await this.apiPost(`/api/weather/select/${encodeURIComponent(this.equipWeatherChoice)}${qs}`);
                 await this.apiPost('/api/weather/connect');
+                const st = await this.apiGet('/api/weather/status').catch(() => null);
                 this.weather.connected = true;
-                this.weather.name = this.equipWeatherChoice;
-                this.toast('Weather connected: ' + this.equipWeatherChoice, 'ok');
+                this.weather.name = st?.name || this.equipWeatherChoice;
+                if (st) this.weather.safe = st.safe ?? null;
+                this._persistRigSelection({ weather: this.equipWeatherChoice,
+                    weatherDriver: this.weatherDriver || 'indi' });
+                this.toast(this._t('Weather connected: {name}', { name: this.weather.name }), 'ok');
             } catch (e) {
-                this.toastFail('Weather connection failed', e);
+                this.toastFail(this._t('Weather connection failed'), e);
+            }
+        },
+        // Safety monitor: an Alpaca SafetyMonitor. While it is connected the
+        // sequencer's Safety trigger and Loop While Safe stop the run if it
+        // says unsafe or stops answering.
+        async detectSafetyMonitors() {
+            this.safetyDiscovering = true;
+            try {
+                this.safetyDevices = await this.apiGet('/api/safety/discover?driver=alpaca') || [];
+            } catch (e) {
+                this.safetyDevices = [];
+            } finally { this.safetyDiscovering = false; }
+        },
+        safetyDeviceLabel(id) {
+            const d = (this.safetyDevices || []).find(x => x.id === id);
+            return d ? `${d.model} (${d.detail})` : id;
+        },
+        async equipConnectSafety() {
+            if (!this.equipSafetyChoice) return;
+            try {
+                await this.apiPost(`/api/safety/select/${encodeURIComponent(this.equipSafetyChoice)}?driver=alpaca`);
+                await this.apiPost('/api/safety/connect');
+                const st = await this.apiGet('/api/safety/status');
+                this.safety = { connected: !!st.connected, name: st.name || this.equipSafetyChoice,
+                                safe: st.safe ?? null, error: st.error || null };
+                this._persistRigSelection({ safetyMonitor: this.equipSafetyChoice, safetyMonitorDriver: 'alpaca' });
+                this.toast(this._t('Safety monitor connected: {name}', { name: this.safety.name }), 'ok');
+            } catch (e) {
+                this.toastFail(this._t('Safety monitor connection failed'), e);
+            }
+        },
+        async equipDisconnectSafety() {
+            try {
+                await this.apiPost('/api/safety/disconnect');
+                this.safety = { connected: false, name: '', safe: null, error: null };
+                this.toast(this._t('Safety monitor disconnected'), 'warn');
+            } catch (e) {
+                this.toastFail(this._t('Safety monitor disconnect failed'), e);
             }
         },
         async equipDisconnectWeather() {
             try {
                 await this.apiPost('/api/weather/disconnect');
                 this.weather = {
-                    connected: false, name: '', safe: false,
+                    connected: false, name: '', safe: null,
                     temperature: null, humidity: null, dewPoint: null,
                     windSpeed: null, windGust: null, pressure: null,
                     cloudCover: null, rainRate: null, skyQuality: null
@@ -54506,7 +54594,7 @@ function ninaApp() {
                 this.weather = {
                     connected: eq.weather.connected,
                     name: eq.weather.name,
-                    safe: eq.weather.safe,
+                    safe: eq.weather.safe ?? null,
                     temperature: eq.weather.temperature,
                     humidity: eq.weather.humidity,
                     dewPoint: eq.weather.dewPoint,
@@ -54517,6 +54605,17 @@ function ninaApp() {
                     rainRate: eq.weather.rainRate,
                     skyQuality: eq.weather.skyQuality
                 };
+            }
+            // The server only reports a safety monitor while one is selected.
+            if (eq.safety) {
+                this.safety = {
+                    connected: !!eq.safety.connected,
+                    name: eq.safety.name,
+                    safe: eq.safety.safe ?? null,
+                    error: eq.safety.error || null
+                };
+            } else if (msg.equipment && (this.safety.connected || this.safety.name)) {
+                this.safety = { connected: false, name: '', safe: null, error: null };
             }
             if (msg.meridianFlip) {
                 const mf = msg.meridianFlip;
@@ -55557,6 +55656,11 @@ function ninaApp() {
                 hint: this._t('Empty: the rig\'s offset (RIGS).'),
                 placeholder: this._t('rig offset'), warn: ''
             };
+            if (key === 'useSafetyMonitor') return {
+                label: this._t('Use the safety monitor'),
+                hint: this._t('Stops when the safety monitor in RIGS says it is unsafe or stops answering, or when an INDI weather station reports Alert.'),
+                warn: ''
+            };
             if (key === 'raHours') return {
                 label: 'RA',
                 hint: this._t('Hours: 20:45:43.8, 20h45m43.8s or 20.7622 (J2000).'),
@@ -56122,6 +56226,8 @@ function ninaApp() {
                     this.focuserDrivers = await this.apiGet('/api/focuser/drivers');
                     this.filterWheelDrivers = await this.apiGet('/api/filterwheel/drivers');
                     this.rotatorDrivers = await this.apiGet('/api/rotator/drivers');
+                    this.weatherDrivers = await this.apiGet('/api/weather/drivers');
+                    this.safetyDevices = await this.apiGet('/api/safety/discover') || [];
                     // The power box too: its "Alpaca (ASCOM)" entry is only
                     // available once discovery has found a Switch device, and
                     // the page's first fetch runs before discovery ends (#71).
@@ -56235,6 +56341,7 @@ function ninaApp() {
                 dome: 'dome',
                 covercalibrator: 'covercalibrator',
                 observingconditions: 'observingconditions',
+                safetymonitor: 'safetymonitor',
                 switch: 'switch'
             })[t] || null;
         },

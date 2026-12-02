@@ -447,6 +447,8 @@ public class ProfileService {
             Rotator = src.Rotator, RotatorDriver = src.RotatorDriver,
             RotatorMaxAngle = src.RotatorMaxAngle,
             FlatDevice = src.FlatDevice, Dome = src.Dome, Weather = src.Weather,
+            WeatherDriver = src.WeatherDriver,
+            SafetyMonitor = src.SafetyMonitor, SafetyMonitorDriver = src.SafetyMonitorDriver,
             CoolerTargetTemperature = src.CoolerTargetTemperature,
             CoolerRampDegPerMinute = src.CoolerRampDegPerMinute,
             DefaultGain = src.DefaultGain, DefaultOffset = src.DefaultOffset,

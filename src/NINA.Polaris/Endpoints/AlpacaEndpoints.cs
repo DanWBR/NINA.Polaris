@@ -451,6 +451,28 @@ public static class AlpacaEndpoints {
             catch (Exception ex) { return Results.Problem($"Alpaca observingconditions connect failed: {ex.Message}"); }
         });
 
+        // ---- SafetyMonitor ----
+        // Probe and raw connect for the Alpaca Discover panel. The RIGS
+        // Safety Monitor card binds the device through /api/safety/*.
+        group.MapGet("/safetymonitor/info", async (string host, int port, int? device) => {
+            var c = new AlpacaClient(host, port, "safetymonitor", device ?? 0);
+            try {
+                var connected = await c.GetAsync<bool>("connected");
+                return Results.Ok(new {
+                    name = await c.GetAsync<string>("name"),
+                    connected,
+                    isSafe = connected ? await c.GetAsync<bool>("issafe") : (bool?)null
+                });
+            } catch (Exception ex) { return Results.Problem($"Alpaca safetymonitor query failed: {ex.Message}"); }
+        });
+        group.MapPost("/safetymonitor/connect", async (string host, int port, int? device, bool connect) => {
+            var c = new AlpacaClient(host, port, "safetymonitor", device ?? 0);
+            try {
+                await c.PutAsync("connected", new() { ["Connected"] = connect ? "true" : "false" });
+                return Results.Ok(new { connected = await c.GetAsync<bool>("connected") });
+            } catch (Exception ex) { return Results.Problem($"Alpaca safetymonitor connect failed: {ex.Message}"); }
+        });
+
         // ---- Switch (power box / relay boards) ----
         // The Alpaca Discover panel offers a Connect/Probe button for any
         // discovered Switch device, so the raw-probe routes have to exist here
