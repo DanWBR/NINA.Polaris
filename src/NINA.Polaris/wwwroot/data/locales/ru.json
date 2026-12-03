@@ -1052,7 +1052,7 @@
   "Connect a camera in RIGS first": "Сначала подключите камеру в RIGS",
   "Connect a camera in RIGS first to use the focus assist.": "Чтобы использовать помощник фокусировки, сначала подключите камеру в RIGS.",
   "Connect a camera in Settings to start imaging": "Подключите камеру в настройках, чтобы начать съёмку",
-  "Connect a camera to enable this filter": "Подключите камеру, чтобы включить этот фильтр",
+  "Needs a sensor size (connect the camera once) and a focal length on the active rig": "Нужны размер сенсора (подключите камеру один раз) и фокусное расстояние в активном сетапе",
   "Connect a focuser motor and a filter wheel in RIGS to measure per-filter focus": "Подключите мотор фокусера и колесо фильтров в разделе RIGS, чтобы измерять фокус по фильтрам",
   "Connect a focuser motor in RIGS to enable V-curve auto-focus": "Подключите мотор фокусера в RIGS, чтобы включить автофокус по V-кривой",
   "Connect a mount first": "Сначала подключите монтировку",
