@@ -52042,8 +52042,12 @@ function ninaApp() {
                     for (const el of prevProp.elements) prevElByName[el.name] = el;
                     for (const el of (p.elements || [])) {
                         const prevEl = prevElByName[el.name];
-                        if (prevEl && prevEl._draft !== undefined) {
+                        // Keep only a draft the user edited; an untouched one
+                        // follows the driver, since Set sends the whole vector.
+                        if (prevEl && prevEl._draft !== undefined && prevEl._draft !== prevEl.value) {
                             el._draft = prevEl._draft;
+                        } else {
+                            el._draft = el.value;
                         }
                     }
                 }
@@ -52103,18 +52107,22 @@ function ninaApp() {
         //     / SetTextAsync without us shipping the INDI XML protocol
         //     to the browser.
 
-        async indiPropsSetNumber(device, prop, el) {
+        async indiPropsSetNumber(device, prop) {
+            // One write with every element, as the KStars panel sends it:
+            // some drivers refuse a partial vector (INDI::Weather rejects
+            // GEOGRAPHIC_COORD without all of LAT, LONG and ELEV).
+            const numbers = Object.fromEntries(prop.elements.map(e => [e.name, Number(e._draft ?? e.value)]));
             try {
                 await this.apiFetch('/api/indi/properties/set', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         device, property: prop.name, type: 'number',
-                        numbers: { [el.name]: Number(el._draft) }
+                        numbers
                     })
                 });
                 this.indiProps.lastError = '';
-                this.toast(`${prop.label || prop.name}.${el.name} = ${el._draft}`, 'ok');
+                this.toast(`${prop.label || prop.name}: ` + Object.entries(numbers).map(([n, v]) => `${n} = ${v}`).join(', '), 'ok');
                 this.indiPropsLoad();
             } catch (e) {
                 this.indiProps.lastError = 'set failed: ' + (e.message || e);
