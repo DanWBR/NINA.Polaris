@@ -922,7 +922,7 @@
   "Connect a camera in RIGS first": "Conecta primero una cámara en RIGS",
   "Connect a camera in RIGS first to use the focus assist.": "Para utilizar la ayuda al enfoque, conecta primero una cámara en RIGS.",
   "Connect a camera in Settings to start imaging": "Conecta una cámara en «Ajustes» para empezar a capturar imágenes",
-  "Connect a camera to enable this filter": "Conecta una cámara para habilitar este filtro",
+  "Needs a sensor size (connect the camera once) and a focal length on the active rig": "Requiere el tamaño del sensor (conecta la cámara una vez) y una distancia focal en el rig activo",
   "Connect a focuser motor in RIGS to enable V-curve auto-focus": "Conecta un motor de enfoque en RIGS para habilitar el enfoque automático por curva V",
   "Connect a mount first": "Conecta primero un soporte",
   "Connect a mount in RIGS first": "Conecta primero una montura en RIGS",

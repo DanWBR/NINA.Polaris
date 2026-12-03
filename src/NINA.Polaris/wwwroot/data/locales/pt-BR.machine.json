@@ -674,7 +674,7 @@
   "Connect a camera in RIGS first": true,
   "Connect a camera in RIGS first to use the focus assist.": true,
   "Connect a camera in Settings to start imaging": true,
-  "Connect a camera to enable this filter": true,
+  "Needs a sensor size (connect the camera once) and a focal length on the active rig": true,
   "Connect a focuser motor in RIGS to enable V-curve auto-focus": true,
   "Connect a mount first": true,
   "Connect a mount to auto-fill the target": true,

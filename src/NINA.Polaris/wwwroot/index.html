@@ -12305,7 +12305,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                     </template>
                     <label class="tonight-filter-chip tonight-filter-toggle"
                            :class="{ active: tonight.fitsFovOnly, disabled: !tonightHasFovData() }"
-                           :title="tonightHasFovData() ? 'Show only objects that fit your current camera FOV' : 'Connect a camera to enable this filter'">
+                           :title="tonightHasFovData() ? 'Show only objects that fit your current camera FOV' : 'Needs a sensor size (connect the camera once) and a focal length on the active rig'">
                         <input type="checkbox" x-model="tonight.fitsFovOnly" :disabled="!tonightHasFovData()" style="display:none">
                         Fits my FOV
                     </label>
