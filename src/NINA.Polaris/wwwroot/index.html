@@ -10264,8 +10264,8 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                                                                x-model.number="el._draft"
                                                                                x-init="el._draft = el.value">
                                                                         <button class="btn btn-sm"
-                                                                                x-show="p.permission !== 'ro'"
-                                                                                @click="indiPropsSetNumber(dev.name, p, el)">
+                                                                                x-show="p.permission !== 'ro' && el === p.elements[p.elements.length - 1]"
+                                                                                @click="indiPropsSetNumber(dev.name, p)">
                                                                             Set
                                                                         </button>
                                                                     </div>
@@ -26965,7 +26965,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             });
                         })();
                     </script>
-    <script src="/js/app.js?v=20261202-safetymonitor"></script>
+    <script src="/js/app.js?v=20261203-indinumbervector"></script>
     <!-- Interactive introductory tour. Self-contained; reads window.__alpineRoot
          only for navigation, issues no API calls (additive + isolated). -->
     <script src="/js/tour.js?v=20261128-onebar"></script>
