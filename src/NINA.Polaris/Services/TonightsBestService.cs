@@ -166,7 +166,7 @@ public class TonightsBestService {
                 PeakAltDeg:      Math.Round(peakAlt, 1),
                 PeakUtc:         peakUtc,
                 Score:           score,
-                FitsCameraFov:   null,                  // catalog has no size for now
+                FitsCameraFov:   fov is null || sizeArcmin <= 0 ? null : sizeArcmin <= Math.Max(fov.WidthArcmin, fov.HeightArcmin),
                 CameraFovWidthArcmin:  fov?.WidthArcmin,
                 CameraFovHeightArcmin: fov?.HeightArcmin,
                 Catalog:         dso.Catalog
