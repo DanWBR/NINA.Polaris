@@ -81,6 +81,8 @@ public sealed class AscomComTelescope : ITelescope, IDisposable {
         SupportsSync: _canSync,
         SupportsPierSide: _canPierSide,
         SupportsManualJog: _canMoveAxis,
+        SupportsSetSiteLocation: true,
+        SupportsSetSiteTime: true,
         SupportsPulseGuide: _canPulseGuide);
 
     public Task ConnectAsync(CancellationToken ct = default) => _disp.Invoke(() => {
@@ -150,6 +152,51 @@ public sealed class AscomComTelescope : ITelescope, IDisposable {
         if (_driver == null) return;
         try { _driver.AbortSlew(); } catch { /* state-dependent */ }
     });
+
+    /// <summary>Writes SiteLatitude, SiteLongitude and SiteElevation. ASCOM
+    /// longitude is degrees east (-180..+180), the same convention Polaris
+    /// uses. All three are written even if one fails, because some drivers
+    /// keep elevation read-only; the first failure is thrown afterwards.</summary>
+    public Task SetSiteLocationAsync(double latitudeDeg, double longitudeDeg,
+            double elevationMetres, CancellationToken ct = default)
+        => _disp.Invoke(() => {
+            var drv = _driver ?? throw new InvalidOperationException("The mount is not connected.");
+            Exception? first = null;
+            foreach (var (name, value) in new[] {
+                         ("SiteLatitude", latitudeDeg),
+                         ("SiteLongitude", longitudeDeg),
+                         ("SiteElevation", elevationMetres) }) {
+                try { ComMember.Set(drv, name, value); }
+                catch (Exception ex) { first ??= DriverError(name, ex); }
+            }
+            _siteReadAt = DateTime.MinValue;
+            if (first != null) throw first;
+        });
+
+    /// <summary>Writes UTCDate. ASCOM mounts keep UTC and don't take a
+    /// timezone offset, so <paramref name="offsetHoursFromUtc"/> is ignored.</summary>
+    public Task SetSiteTimeAsync(DateTime utc, double offsetHoursFromUtc,
+            CancellationToken ct = default)
+        => _disp.Invoke(() => {
+            var drv = _driver ?? throw new InvalidOperationException("The mount is not connected.");
+            try {
+                ComMember.Set(drv, "UTCDate", DateTime.SpecifyKind(utc.ToUniversalTime(), DateTimeKind.Unspecified));
+            } catch (Exception ex) {
+                throw DriverError("UTCDate", ex);
+            }
+            _siteReadAt = DateTime.MinValue;
+        });
+
+    // ASCOM's PropertyNotImplementedException / MethodNotImplementedException
+    // reach COM clients as HRESULT 0x80040400.
+    private const int AscomNotImplemented = unchecked((int)0x80040400);
+
+    private static Exception DriverError(string property, Exception ex) {
+        var inner = ex is System.Reflection.TargetInvocationException { InnerException: { } ie } ? ie : ex;
+        return inner.HResult == AscomNotImplemented
+            ? new NotSupportedException($"The ASCOM driver doesn't let Polaris set {property}.", inner)
+            : new InvalidOperationException($"The ASCOM driver refused {property}: {inner.Message}", inner);
+    }
 
     /// <summary>Site and clock from the driver's SiteLatitude, SiteLongitude,
     /// SiteElevation and UTCDate, cached for 15 s so the status feed doesn't

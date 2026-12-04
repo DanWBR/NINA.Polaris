@@ -113,6 +113,8 @@ public sealed class AlpacaTelescope : ITelescope, IDisposable {
         SupportsSync: _canSync,
         SupportsPierSide: _sideOfPier != PierSide.pierUnknown,
         SupportsManualJog: _canPulseGuide,
+        SupportsSetSiteLocation: true,
+        SupportsSetSiteTime: true,
         SupportsPulseGuide: _canPulseGuide);
 
     // ---- ITelescope: lifecycle ----
