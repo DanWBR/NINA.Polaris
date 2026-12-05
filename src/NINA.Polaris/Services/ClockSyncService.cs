@@ -68,6 +68,11 @@ public class ClockSyncService {
         _logger = logger;
     }
 
+    /// <summary>Raised after the host clock was set from a client. Anything
+    /// that read the clock before then (the mount's once-a-night prompt, the
+    /// time already sent to a mount) may have used a wrong date.</summary>
+    public event Action? ClockSet;
+
     /// <summary>True when the platform exposes a way to set the wall
     /// clock from a service. Linux + timedatectl only for v1.</summary>
     public bool IsSupported => OperatingSystem.IsLinux();
@@ -281,6 +286,8 @@ public class ClockSyncService {
             _logger.LogInformation("Clock synced from client. "
                 + "Old skew was substantial; post-sync residual {Skew:F2}s",
                 newSkew);
+            try { ClockSet?.Invoke(); }
+            catch (Exception ex) { _logger.LogWarning(ex, "clock sync: a ClockSet handler failed"); }
             return new ClockSyncResult(
                 Ok: true,
                 Error: null,

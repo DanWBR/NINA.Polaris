@@ -186,8 +186,11 @@ public sealed class EquipmentStatusContributor : IStatusContributor {
             tick.Blocks["mountSiteSync"] = _siteSync.Pending is { } ss ? new {
                 id = ss.Id,
                 device = ss.Device,
-                polarisUtc = ss.PolarisUtc.ToString("o"),
-                offsetHours = ss.OffsetHours,
+                // Read on every tick, so the prompt shows the host clock
+                // after a client has set it, not the one from the moment the
+                // mount connected.
+                polarisUtc = DateTime.UtcNow.ToString("o"),
+                offsetHours = TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalHours,
                 latitude = ss.Latitude,
                 longitude = ss.Longitude,
                 elevation = ss.Elevation,
