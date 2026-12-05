@@ -44,6 +44,42 @@ public class MountSiteSyncTests {
         });
     }
 
+    // 2026-12-04 on the SQA85: the host booted a year behind, the mount
+    // connected, and the answer was kept for the night 2025-11-25 one second
+    // after a client set the clock. These cover what happens once the clock
+    // is set.
+
+    [Test]
+    public void APromptOpenedOnTheWrongDateClosesWhenTonightAlreadyHasAnAnswer() =>
+        Assert.That(S.DecideAfterClockSet(promptOpen: true, nightNow: "2026-12-04",
+            savedNight: "2026-12-04", savedChoice: "both", appliedChoice: null),
+            Is.EqualTo(S.AfterClockSet.ApplySaved));
+
+    [Test]
+    public void APromptStaysOpenWhenTonightHasNoAnswerYet() =>
+        Assert.That(S.DecideAfterClockSet(promptOpen: true, nightNow: "2026-12-04",
+            savedNight: "2026-12-03", savedChoice: "both", appliedChoice: null),
+            Is.EqualTo(S.AfterClockSet.Nothing));
+
+    [Test]
+    public void AChoiceAppliedOnTheWrongDateIsKeptUnderTheCorrectedNight() =>
+        Assert.That(S.DecideAfterClockSet(promptOpen: false, nightNow: "2026-12-04",
+            savedNight: "2025-11-25", savedChoice: "time", appliedChoice: "time"),
+            Is.EqualTo(S.AfterClockSet.Rekey));
+
+    [Test]
+    public void WithoutAMountChoiceTheClockChangeDoesNotTouchTheMount() =>
+        Assert.That(S.DecideAfterClockSet(promptOpen: false, nightNow: "2026-12-04",
+            savedNight: "2026-12-04", savedChoice: "both", appliedChoice: null),
+            Is.EqualTo(S.AfterClockSet.Nothing));
+
+    [Test]
+    public void ThePromptReadsTheHostClockOnEveryTick() {
+        var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "NINA.Polaris");
+        var cs = File.ReadAllText(Path.Combine(src, "WebSocket", "Status", "EquipmentStatusContributor.cs"));
+        Assert.That(cs, Does.Contain("polarisUtc = DateTime.UtcNow.ToString(\"o\")"));
+    }
+
     [Test]
     public void ThePromptIsAnsweredFromAnyClientThroughTheStatusStream() {
         var src = Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "src", "NINA.Polaris", "wwwroot");

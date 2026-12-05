@@ -25,6 +25,13 @@ namespace NINA.Polaris.Services;
 /// the night it was given for (<see cref="NightKey"/>), so a mount that drops
 /// and reconnects later that night (a USB reset, a power blip) gets the same
 /// choice applied again without asking.</para>
+///
+/// <para>A host without a battery clock boots with the wrong date, and the
+/// mount usually connects before a client opens and sets the clock. So the
+/// night and the time are read when they are used, not when the mount
+/// connects, and when a client sets the host clock (<see cref="ClockSyncService.ClockSet"/>)
+/// the choice already made is kept under the corrected night and the corrected
+/// time goes to the mount again.</para>
 /// </summary>
 public sealed class MountSiteSyncService : BackgroundService {
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -37,12 +44,15 @@ public sealed class MountSiteSyncService : BackgroundService {
     private readonly EquipmentManager _equip;
     private readonly ProfileService _profiles;
     private readonly ILogger<MountSiteSyncService> _logger;
+    private readonly ClockSyncService? _clock;
     private readonly object _gate = new();
     private bool _wasConnected;
     private int _nextId;
+    /// <summary>The choice applied to the mount on its current connection,
+    /// or null. Cleared when the mount disconnects.</summary>
+    private string? _appliedChoice;
 
-    public sealed record PendingPrompt(int Id, string Device, string Night,
-        DateTime PolarisUtc, double OffsetHours,
+    public sealed record PendingPrompt(int Id, string Device,
         double Latitude, double Longitude, double Elevation, bool LocationConfigured,
         bool CanSetTime, bool CanSetLocation,
         double? MountLatitude, double? MountLongitude);
@@ -51,10 +61,12 @@ public sealed class MountSiteSyncService : BackgroundService {
     public PendingPrompt? Pending { get; private set; }
 
     public MountSiteSyncService(EquipmentManager equip, ProfileService profiles,
-            ILogger<MountSiteSyncService> logger) {
+            ILogger<MountSiteSyncService> logger, ClockSyncService? clock = null) {
         _equip = equip;
         _profiles = profiles;
         _logger = logger;
+        _clock = clock;
+        if (_clock != null) _clock.ClockSet += OnClockSet;
     }
 
     /// <summary>The observing night a moment belongs to: the local date of
@@ -66,6 +78,25 @@ public sealed class MountSiteSyncService : BackgroundService {
     internal static bool SendsTime(string choice) => choice is "both" or "time";
     internal static bool SendsLocation(string choice) => choice is "both" or "location";
 
+    /// <summary>What to do once a client has set the host clock.</summary>
+    internal enum AfterClockSet {
+        /// <summary>Leave everything as it is.</summary>
+        Nothing,
+        /// <summary>The prompt was opened only because the wrong date did not
+        /// match tonight's saved answer: close it and apply that answer.</summary>
+        ApplySaved,
+        /// <summary>A choice was applied with the wrong date: keep it under the
+        /// corrected night, and send the time again if the choice sends it.</summary>
+        Rekey,
+    }
+
+    internal static AfterClockSet DecideAfterClockSet(bool promptOpen, string nightNow,
+            string? savedNight, string? savedChoice, string? appliedChoice) {
+        if (promptOpen)
+            return savedNight == nightNow && savedChoice != null ? AfterClockSet.ApplySaved : AfterClockSet.Nothing;
+        return appliedChoice != null ? AfterClockSet.Rekey : AfterClockSet.Nothing;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         while (!stoppingToken.IsCancellationRequested) {
             try { await TickAsync(stoppingToken); }
@@ -76,12 +107,17 @@ public sealed class MountSiteSyncService : BackgroundService {
         }
     }
 
+    public override void Dispose() {
+        if (_clock != null) _clock.ClockSet -= OnClockSet;
+        base.Dispose();
+    }
+
     private async Task TickAsync(CancellationToken ct) {
         var scope = _equip.Telescope;
         bool connected = scope is { IsConnected: true };
         if (!connected) {
             _wasConnected = false;
-            lock (_gate) Pending = null;
+            lock (_gate) { Pending = null; _appliedChoice = null; }
             return;
         }
         if (_wasConnected) return;
@@ -96,6 +132,7 @@ public sealed class MountSiteSyncService : BackgroundService {
         if (p.MountSiteSyncNight == night && p.MountSiteSyncChoice is { } choice) {
             _logger.LogInformation(
                 "Mount connected again tonight: applying tonight's time and location choice \"{Choice}\"", choice);
+            lock (_gate) _appliedChoice = choice;
             await ApplyAsync(scope, choice, ct);
             return;
         }
@@ -103,7 +140,6 @@ public sealed class MountSiteSyncService : BackgroundService {
         var caps = scope.Capabilities;
         if (!caps.SupportsSetSiteTime && !caps.SupportsSetSiteLocation) return;
 
-        var utc = DateTime.UtcNow;
         double? mountLat = null, mountLon = null;
         if (scope is NINA.INDI.Devices.IndiTelescope indi) {
             var site = indi.DriverSite;
@@ -111,8 +147,7 @@ public sealed class MountSiteSyncService : BackgroundService {
             mountLon = site.Lon;
         }
         lock (_gate) {
-            Pending = new PendingPrompt(++_nextId, scope.DeviceName ?? "mount", night,
-                utc, TimeZoneInfo.Local.GetUtcOffset(utc).TotalHours,
+            Pending = new PendingPrompt(++_nextId, scope.DeviceName ?? "mount",
                 p.Latitude, p.Longitude, p.Altitude, LocationConfigured(p),
                 caps.SupportsSetSiteTime, caps.SupportsSetSiteLocation,
                 mountLat, mountLon);
@@ -130,25 +165,69 @@ public sealed class MountSiteSyncService : BackgroundService {
     public async Task<Outcome> AnswerAsync(int id, string choice, CancellationToken ct) {
         choice = (choice ?? "").Trim().ToLowerInvariant();
         if (!Choices.Contains(choice)) return new Outcome(false, null, null, "Unknown choice");
-        PendingPrompt? pending;
         lock (_gate) {
-            pending = Pending;
-            if (pending == null || pending.Id != id)
+            if (Pending == null || Pending.Id != id)
                 return new Outcome(false, null, null, "Already answered");
             Pending = null;
+            _appliedChoice = choice;
         }
+        // The night is read now, not when the mount connected: a client may
+        // have set the host clock while the prompt was open.
+        var night = NightKey(DateTime.Now);
         var p = _profiles.Active;
-        p.MountSiteSyncNight = pending.Night;
+        p.MountSiteSyncNight = night;
         p.MountSiteSyncChoice = choice;
         _profiles.Save();
         _logger.LogInformation("Mount time and location: operator chose \"{Choice}\" for night {Night}",
-            choice, pending.Night);
+            choice, night);
 
         var scope = _equip.Telescope;
         if (scope is not { IsConnected: true })
             return new Outcome(false, null, null, "The mount is not connected");
         var (timeStatus, locationStatus) = await ApplyAsync(scope, choice, ct);
         return new Outcome(true, timeStatus, locationStatus, null);
+    }
+
+    private void OnClockSet() => _ = Task.Run(async () => {
+        try { await AfterClockSetAsync(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Mount time after a host clock change failed"); }
+    });
+
+    private async Task AfterClockSetAsync() {
+        var scope = _equip.Telescope;
+        if (scope is not { IsConnected: true }) return;
+        var p = _profiles.Active;
+        var night = NightKey(DateTime.Now);
+        AfterClockSet action;
+        string? choice;
+        lock (_gate) {
+            action = DecideAfterClockSet(Pending != null, night,
+                p.MountSiteSyncNight, p.MountSiteSyncChoice, _appliedChoice);
+            choice = action == AfterClockSet.ApplySaved ? p.MountSiteSyncChoice : _appliedChoice;
+            if (action == AfterClockSet.ApplySaved) {
+                Pending = null;
+                _appliedChoice = choice;
+            }
+        }
+        if (action == AfterClockSet.Nothing || choice == null) return;
+
+        if (action == AfterClockSet.ApplySaved) {
+            _logger.LogInformation(
+                "Host clock set from a client: tonight ({Night}) already has the choice \"{Choice}\", so the prompt is closed and the choice applied",
+                night, choice);
+            await ApplyAsync(scope, choice, CancellationToken.None);
+            return;
+        }
+
+        if (p.MountSiteSyncNight != night) {
+            p.MountSiteSyncNight = night;
+            p.MountSiteSyncChoice = choice;
+            _profiles.Save();
+        }
+        if (SendsTime(choice)) {
+            _logger.LogInformation("Host clock set from a client: sending the corrected time to the mount");
+            await ApplyAsync(scope, "time", CancellationToken.None);
+        }
     }
 
     private async Task<(string? Time, string? Location)> ApplyAsync(ITelescope scope, string choice,
