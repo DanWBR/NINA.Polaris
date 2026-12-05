@@ -693,6 +693,16 @@ public class LiveStackingService {
     public DateTime? LastRejectAt { get; private set; }
     /// <summary>How many frames were dropped this session (not integrated).</summary>
     public int RejectedFrames { get; private set; }
+    /// <summary>Frames that failed to align since the last frame that went
+    /// into the stack. Reset when a frame is integrated or the stack is reset.</summary>
+    public int AlignmentFailuresInARow { get; private set; }
+    /// <summary>True when a meridian flip ran after the last frame that went
+    /// into the stack, so a run of alignment failures can be tied to it.</summary>
+    public bool FlipSinceLastIntegrated { get; private set; }
+
+    /// <summary>Raised after a frame fails to align, with the number of
+    /// alignment failures in a row. Handlers must not block.</summary>
+    public event Action<int>? AlignmentFailed;
 
     public double LastFrameMedianHfr { get; private set; }
     public int LastFrameStarCount { get; private set; }
@@ -1007,6 +1017,8 @@ public class LiveStackingService {
             LastFrameBackgroundAdu = 0;
             LastFramePeakAdu = 0;
             RejectedFrames = 0;
+            AlignmentFailuresInARow = 0;
+            FlipSinceLastIntegrated = false;
             LastRejectReason = null;
             LastRejectAt = null;
             _qualityHistory.Clear();
@@ -1208,6 +1220,7 @@ public class LiveStackingService {
         // still saved to disk (above) and the first good frame afterwards
         // is re-oriented by the alignment probe in B1.
         if (_meridian != null && _meridian.State != MeridianFlipState.Idle) {
+            FlipSinceLastIntegrated = true;
             RecordReject($"meridian flip in progress ({_meridian.State})");
             return;
         }
@@ -1536,6 +1549,12 @@ public class LiveStackingService {
                         out usedWarp);
                     if (alignedData == null) {
                         RecordReject($"alignment failed ({stars.Count} stars detected)");
+                        AlignmentFailuresInARow++;
+                        // A flip that the mount reports also counts when the
+                        // flip ran outside this service's view (by hand).
+                        if (pierFlipHint) FlipSinceLastIntegrated = true;
+                        try { AlignmentFailed?.Invoke(AlignmentFailuresInARow); }
+                        catch (Exception ex) { _logger.LogDebug(ex, "AlignmentFailed handler threw"); }
                         return;
                     }
 
@@ -1700,6 +1719,8 @@ public class LiveStackingService {
                 }
 
                 _frameCount++;
+                AlignmentFailuresInARow = 0;
+                FlipSinceLastIntegrated = false;
                 // Retain for SaveCurrentStack: the master inherits the
                 // last frame's BITPIX + camera/target headers.
                 _lastBitDepth = props.BitDepth;

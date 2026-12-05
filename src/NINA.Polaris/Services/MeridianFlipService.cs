@@ -414,7 +414,84 @@ public class MeridianFlipService {
     /// for guaranteeing this is invoked only when ShouldFlipNow returned true
     /// (or for manual / forced triggers). Returns true on success.
     /// </summary>
-    public async Task<bool> ExecuteFlipAsync(double targetRaHours, double targetDecDeg, CancellationToken ct = default) {
+    public Task<bool> ExecuteFlipAsync(double targetRaHours, double targetDecDeg, CancellationToken ct = default)
+        => ExecuteFlipAsync(targetRaHours, targetDecDeg, null, ct);
+
+    /// <summary>When the mount's coordinates are at least this far from the
+    /// solved field before a flip, in degrees, the log says that the polar
+    /// alignment may be off.</summary>
+    internal const double PolarAlignmentHintDeg = 0.5;
+
+    /// <summary>
+    /// Where the flip re-slews and where it recentres. The mount re-slews to
+    /// its own coordinates unless a solve before the flip synced it, because
+    /// only then does it agree with the sky. The recentre goes to the caller's
+    /// sky position, else to the field solved before the flip, else to the
+    /// mount's coordinates.
+    /// </summary>
+    internal static (double SlewRa, double SlewDec, double CenterRa, double CenterDec) PlanFlipTargets(
+            double mountRa, double mountDec, FlipSkyTarget? sky, (double RaHours, double DecDeg)? solvedField) {
+        double centerRa = mountRa, centerDec = mountDec;
+        if (sky is { RaHours: double sra, DecDeg: double sdec }) { centerRa = sra; centerDec = sdec; }
+        else if (solvedField is { } f) { centerRa = f.RaHours; centerDec = f.DecDeg; }
+        return solvedField != null
+            ? (centerRa, centerDec, centerRa, centerDec)
+            : (mountRa, mountDec, centerRa, centerDec);
+    }
+
+    /// <summary>Plate-solve where the telescope points, sync the mount there
+    /// and return the solved field, without moving the telescope. Null when
+    /// the solve fails.</summary>
+    private async Task<(double RaHours, double DecDeg)?> SolveAndSyncBeforeFlipAsync(
+            double mountRa, double mountDec, CancellationToken ct) {
+        State = MeridianFlipState.Recentering;
+        _logger.LogInformation(
+            "Meridian flip: solving the field before the flip and syncing the mount (it reports RA={Ra:F4}h Dec={Dec:F4})",
+            mountRa, mountDec);
+        var job = _slewCenter.StartJob(mountRa, mountDec, Settings.RecenterToleranceArcsec,
+            solveAndSyncOnly: true);
+        while (job.State != SlewCenterState.Centered
+            && job.State != SlewCenterState.Failed
+            && job.State != SlewCenterState.Cancelled) {
+            ct.ThrowIfCancellationRequested();
+            await Task.Delay(500, ct);
+        }
+        if (job.State != SlewCenterState.Centered || !job.Synced
+                || job.ActualRa is not double ra || job.ActualDec is not double dec) {
+            _logger.LogWarning("Meridian flip: the solve before the flip did not succeed ({State}): {Error}",
+                job.State, job.Error);
+            return null;
+        }
+        double offDeg = MountSlewSafety.AngularSeparationDeg(mountRa, mountDec, ra, dec);
+        if (offDeg >= PolarAlignmentHintDeg)
+            _logger.LogWarning(
+                "Meridian flip: the mount reported a position {Off:F2} deg away from the field the camera sees "
+                + "(RA={Ra:F4}h Dec={Dec:F4}); synced it to the field. A gap this large usually means the polar alignment is off.",
+                offDeg, ra, dec);
+        else
+            _logger.LogInformation("Meridian flip: field solved at RA={Ra:F4}h Dec={Dec:F4} ({Off:F2} deg from the mount's coordinates); mount synced",
+                ra, dec, offDeg);
+        return (ra, dec);
+    }
+
+    /// <summary>
+    /// Execute the flip. <paramref name="targetRaHours"/> / <paramref name="targetDecDeg"/>
+    /// is where the mount re-slews; <paramref name="sky"/>, when given, says
+    /// where the field really is on the sky and whether to solve and sync
+    /// before the flip.
+    ///
+    /// <para>A caller that only knows the mount's own coordinates (the LIVE
+    /// stacking auto-flip) must not recentre on them. On a mount whose polar
+    /// alignment is off, the coordinates it reports drift away from the sky
+    /// over a night: on 2026-12-04 two ZWO AM3s reported a field 2 and 3
+    /// degrees from where the camera was, and the post-flip plate solve then
+    /// centred the telescope exactly on that wrong spot, so no frame after the
+    /// flip lined up with the stack. Solving and syncing before the flip makes
+    /// the mount agree with the sky, and the recentre goes to the field the
+    /// stack was built on.</para>
+    /// </summary>
+    public async Task<bool> ExecuteFlipAsync(double targetRaHours, double targetDecDeg,
+            FlipSkyTarget? sky, CancellationToken ct) {
         lock (_stateLock) {
             if (State != MeridianFlipState.Idle) {
                 _logger.LogWarning("ExecuteFlipAsync called while state={State}", State);
@@ -449,6 +526,24 @@ public class MeridianFlipService {
             // already non-Idle, so the LIVE loop is holding off the next exposure;
             // wait out the one still running before we move.
             await WaitForExposureIdleAsync(_cts!.Token);
+
+            // 1c. Where the field is on the sky, and the mount synced to it.
+            (double RaHours, double DecDeg)? solvedField = null;
+            bool solveTried = sky is { SolveAndSyncFirst: true } && Settings.RecenterAfterFlip
+                && _equip.Camera != null && _equip.Telescope != null;
+            if (solveTried) {
+                solvedField = await SolveAndSyncBeforeFlipAsync(targetRaHours, targetDecDeg, _cts.Token);
+                if (solvedField == null)
+                    _logger.LogWarning(sky!.RaHours != null && sky.DecDeg != null
+                        ? "Meridian flip: the solve before the flip failed, so the mount re-slews to its own coordinates "
+                          + "and the recentre goes to the stack's field."
+                        : "Meridian flip: the solve before the flip failed and the stack's field is unknown, so the recentre "
+                          + "uses the mount's coordinates. If the polar alignment is off, they may not match the sky.");
+            }
+            var plan = PlanFlipTargets(targetRaHours, targetDecDeg, sky, solvedField);
+            targetRaHours = plan.SlewRa;
+            targetDecDeg = plan.SlewDec;
+            double centerRa = plan.CenterRa, centerDec = plan.CenterDec;
 
             // 2. Re-slew to target, mount firmware decides to flip based on its own
             // meridian-limit configuration. Most ASCOM/INDI mounts auto-flip on any
@@ -501,8 +596,14 @@ public class MeridianFlipService {
             // 4. Plate solve + recenter
             if (Settings.RecenterAfterFlip && _equip.Camera != null) {
                 State = MeridianFlipState.Recentering;
-                _logger.LogInformation("Meridian flip: recentering via plate solve");
-                var job = _slewCenter.StartJob(targetRaHours, targetDecDeg, Settings.RecenterToleranceArcsec);
+                _logger.LogInformation("Meridian flip: recentering via plate solve on RA={Ra:F4}h Dec={Dec:F4}",
+                    centerRa, centerDec);
+                // Center-only: the flip slew just went to the target, so the
+                // first step is a solve, never another GoTo. A GoTo here, with
+                // the mount's coordinates off the sky, could swing it back to
+                // the side it came from.
+                var job = _slewCenter.StartJob(centerRa, centerDec, Settings.RecenterToleranceArcsec,
+                    skipInitialSlew: true);
                 while (job.State != SlewCenterState.Centered
                     && job.State != SlewCenterState.Failed
                     && job.State != SlewCenterState.Cancelled) {
@@ -712,6 +813,15 @@ public class MeridianFlipSettings {
     /// Default on.</summary>
     public bool RequireHomeAfterSafetyStop { get; set; } = true;
 }
+
+/// <summary>
+/// Where the field of a flip is on the sky, when the caller knows better than
+/// the mount: <see cref="RaHours"/> / <see cref="DecDeg"/> (J2000) are where
+/// the post-flip recentre goes, and <see cref="SolveAndSyncFirst"/> plate-solves
+/// the current field and syncs the mount before the flip slew. With no sky
+/// position and a solve, the recentre goes to the solved field.
+/// </summary>
+public sealed record FlipSkyTarget(double? RaHours, double? DecDeg, bool SolveAndSyncFirst);
 
 public enum MeridianFlipState {
     Idle,
