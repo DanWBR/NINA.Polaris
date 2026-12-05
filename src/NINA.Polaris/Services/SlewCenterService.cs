@@ -70,13 +70,15 @@ public class SlewCenterService {
 
     public SlewCenterJob StartJob(double ra, double dec, double toleranceArcsec = 30,
             bool skipInitialSlew = false, bool force = false,
-            double? targetRotation = null, double rotationToleranceDeg = 0.5) {
+            double? targetRotation = null, double rotationToleranceDeg = 0.5,
+            bool solveAndSyncOnly = false) {
         var job = new SlewCenterJob {
             Id = Guid.NewGuid().ToString("N"),
             TargetRa = ra,
             TargetDec = dec,
             ToleranceArcsec = toleranceArcsec,
-            SkipInitialSlew = skipInitialSlew,
+            SolveAndSyncOnly = solveAndSyncOnly,
+            SkipInitialSlew = skipInitialSlew || solveAndSyncOnly,
             Force = force,
             TargetRotation = targetRotation,
             RotationToleranceDeg = rotationToleranceDeg > 0 ? rotationToleranceDeg : 0.5,
@@ -572,6 +574,21 @@ public class SlewCenterService {
                         solveResult.RotationDeg, wantPa, rotErr.Value, job.RotationToleranceDeg);
                 }
 
+                // Solve-and-sync only (the meridian flip, before it slews):
+                // make the mount agree with the sky where it points, and stop
+                // there. Centering on the hint would move the telescope to
+                // wherever the mount's own coordinates said it was.
+                if (job.SolveAndSyncOnly) {
+                    job.State = SlewCenterState.Syncing;
+                    _logger.LogInformation("Syncing mount at RA={Ra:F4} Dec={Dec:F4}",
+                        solveResult.RaHours, solveResult.DecDeg);
+                    await _equip.Telescope.SyncAsync(solveResult.RaHours, solveResult.DecDeg, ct);
+                    await Task.Delay(800, ct);
+                    job.Synced = true;
+                    job.State = SlewCenterState.Centered;
+                    return;
+                }
+
                 // Step 5: Check convergence. Rotation only gates the loop when
                 // something here can act on it: a hand-turned rotator would
                 // otherwise fail every job whose framing angle the operator
@@ -600,6 +617,7 @@ public class SlewCenterService {
                     solveResult.RaHours, solveResult.DecDeg);
 
                 await _equip.Telescope.SyncAsync(solveResult.RaHours, solveResult.DecDeg, ct);
+                job.Synced = true;
 
                 // FIELD4-1: post-sync settle. The driver-level SyncAsync
                 // returns when the EQUATORIAL_EOD write is ack'd, but
@@ -857,6 +875,12 @@ public class SlewCenterJob {
     /// aborts the mount, which stops tracking on most drivers, so the state has
     /// to be remembered before the job touches anything.</summary>
     public bool TrackingWasOn { get; set; }
+    /// <summary>Solve where the telescope points, sync the mount there and
+    /// finish, without moving it. The target is only a hint for the solver.
+    /// <see cref="ActualRa"/> / <see cref="ActualDec"/> hold the solved field.</summary>
+    public bool SolveAndSyncOnly { get; set; }
+    /// <summary>Set once this job has synced the mount.</summary>
+    public bool Synced { get; set; }
     public SlewCenterState State { get; set; }
     public int Iteration { get; set; }
     public double? ActualRa { get; set; }

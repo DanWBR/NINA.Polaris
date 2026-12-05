@@ -42,6 +42,7 @@ public class LiveStackTriggersService : IDisposable {
     private readonly ActiveGuiderProvider _guiders;
     private readonly DitherBarrier _barrier;
     private readonly ILogger<LiveStackTriggersService> _logger;
+    private readonly MeridianFlipService? _meridian;
 
     private readonly IDisposable _frameSub;
     private readonly object _stateLock = new();
@@ -97,6 +98,23 @@ public class LiveStackTriggersService : IDisposable {
 
     public event Action<LiveStackTriggersStatus>? StatusChanged;
 
+    /// <summary>Where the stack's reference frame is on the sky (J2000, from
+    /// a plate solve of the first frame), or null until it has solved.</summary>
+    public (double RaHours, double DecDeg)? ReferenceSky {
+        get {
+            lock (_stateLock) {
+                return _referenceSolved && _referenceRaHours is double ra && _referenceDecDeg is double dec
+                    ? (ra, dec) : null;
+            }
+        }
+    }
+
+    /// <summary>Whether the first frame of a session is plate-solved: when
+    /// the recenter trigger needs a baseline, or when the LIVE auto-flip needs
+    /// the field to recentre on after the flip.</summary>
+    internal static bool WantsReferenceSolve(bool recenterEnabled, bool autoFlipDuringLiveStack)
+        => recenterEnabled || autoFlipDuringLiveStack;
+
     public LiveStackTriggersService(LiveStackingService stack,
                                     ProfileService profiles,
                                     EquipmentManager equip,
@@ -105,7 +123,9 @@ public class LiveStackTriggersService : IDisposable {
                                     PlateSolveService solver,
                                     ActiveGuiderProvider guiders,
                                     DitherBarrier barrier,
-                                    ILogger<LiveStackTriggersService> logger) {
+                                    ILogger<LiveStackTriggersService> logger,
+                                    MeridianFlipService? meridian = null) {
+        _meridian = meridian;
         _stack = stack;
         _profiles = profiles;
         _equip = equip;
@@ -156,7 +176,11 @@ public class LiveStackTriggersService : IDisposable {
             // (see ComputeDriftAsync / ExecuteRecenterAsync). With recenter off
             // it was pure waste, a 5-10 s ASTAP run per session that can fail
             // intermittently and spam the log, so only solve when recenter is on.
-            if (Settings.RecenterEnabled)
+            // The LIVE auto-flip needs it too: after the flip it recentres on
+            // the reference's field, because the mount's own coordinates can
+            // be degrees off the sky when the polar alignment is poor.
+            if (WantsReferenceSolve(Settings.RecenterEnabled,
+                    _meridian?.Settings.AutoFlipDuringLiveStack == true))
                 _ = Task.Run(() => SolveReferenceAsync(info.Frame));
             return;
         }

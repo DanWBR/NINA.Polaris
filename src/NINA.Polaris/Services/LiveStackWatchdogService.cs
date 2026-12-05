@@ -51,7 +51,38 @@ public sealed class LiveStackWatchdogService : System.IDisposable {
         _notify = notify;
         _logger = logger;
         _frameSub = _stack.SubscribeFrameIntegrated(OnFrameIntegratedAsync);
+        _stack.AlignmentFailed += OnAlignmentFailed;
         _profiles.EquipmentProfileActivated += _ => ResetState();
+    }
+
+    /// <summary>Alignment failures in a row before the first warning, and the
+    /// interval between later ones.</summary>
+    internal const int AlignFailWarnAfter = 3;
+    internal const int AlignFailWarnEvery = 6;
+
+    /// <summary>Whether this run of alignment failures should raise a warning:
+    /// at the third in a row, then every sixth after it.</summary>
+    internal static bool ShouldWarnAlignmentFailures(int inARow)
+        => inARow >= AlignFailWarnAfter && (inARow - AlignFailWarnAfter) % AlignFailWarnEvery == 0;
+
+    /// <summary>The warning text for <paramref name="inARow"/> frames that
+    /// did not align.</summary>
+    internal static string AlignmentFailureMessage(int inARow, bool afterFlip) => afterFlip
+        ? $"Live stack: the last {inARow} frames after the meridian flip did not line up with the stack, "
+          + "so the stack is not growing. The telescope is probably pointing at a different field; "
+          + "recenter on the target or reset the stack."
+        : $"Live stack: the last {inARow} frames did not line up with the stack, so the stack is not growing. "
+          + "Check that the telescope is still on the target, or reset the stack.";
+
+    private void OnAlignmentFailed(int inARow) {
+        try {
+            if (!ShouldWarnAlignmentFailures(inARow)) return;
+            var text = AlignmentFailureMessage(inARow, _stack.FlipSinceLastIntegrated);
+            _notify.Push("warn", text, 30000);
+            _logger.LogWarning("{Text}", text);
+        } catch (System.Exception ex) {
+            _logger.LogWarning(ex, "Live-stack watchdog: alignment-failure handler failed (non-fatal)");
+        }
     }
 
     /// <summary>Raised once when the target SNR stops the LIVE capture, after
@@ -106,5 +137,8 @@ public sealed class LiveStackWatchdogService : System.IDisposable {
         return Task.CompletedTask;
     }
 
-    public void Dispose() => _frameSub?.Dispose();
+    public void Dispose() {
+        _frameSub?.Dispose();
+        _stack.AlignmentFailed -= OnAlignmentFailed;
+    }
 }

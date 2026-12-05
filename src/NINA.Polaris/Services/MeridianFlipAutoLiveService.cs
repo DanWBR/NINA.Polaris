@@ -37,6 +37,7 @@ public class MeridianFlipAutoLiveService : BackgroundService {
     private readonly EquipmentManager _equip;
     private readonly ProfileService _profile;
     private readonly ILogger<MeridianFlipAutoLiveService> _logger;
+    private readonly LiveStackTriggersService? _triggers;
 
     // Poll cadence. The flip window is minutes wide, so 20 s is plenty
     // responsive without burning CPU on a Pi.
@@ -63,7 +64,9 @@ public class MeridianFlipAutoLiveService : BackgroundService {
             MeridianFlipService meridian,
             EquipmentManager equip,
             ProfileService profile,
-            ILogger<MeridianFlipAutoLiveService> logger) {
+            ILogger<MeridianFlipAutoLiveService> logger,
+            LiveStackTriggersService? triggers = null) {
+        _triggers = triggers;
         _liveStack = liveStack;
         _meridian = meridian;
         _equip = equip;
@@ -167,12 +170,20 @@ public class MeridianFlipAutoLiveService : BackgroundService {
         if (!AutoFlipDue(_sawCrossing, hoursUntilFlip)) return;
 
         var dec = scope.Declination;
+        // The timing above uses the mount's coordinates, because the pier
+        // limits are about where its axes are. The recentre after the flip
+        // must not: with a poor polar alignment the mount's coordinates drift
+        // degrees away from the field over a night. So the flip solves and
+        // syncs first, and recentres on the stack's solved reference.
+        var reference = _triggers?.ReferenceSky;
         _logger.LogInformation(
             "Auto meridian flip (live stacking): target past flip point " +
-            "(RA={Ra:F4}h, Dec={Dec:F3}deg). Triggering flip.", raHours, dec);
+            "(RA={Ra:F4}h, Dec={Dec:F3}deg). Triggering flip; recentre on {Ref}.", raHours, dec,
+            reference is { } r ? $"the stack's reference field RA={r.RaHours:F4}h Dec={r.DecDeg:F4}" : "the field solved before the flip");
         _flippedThisCrossing = true;
 
-        var ok = await _meridian.ExecuteFlipAsync(raHours, dec, ct);
+        var ok = await _meridian.ExecuteFlipAsync(raHours, dec,
+            new FlipSkyTarget(reference?.RaHours, reference?.DecDeg, SolveAndSyncFirst: true), ct);
         if (ok) {
             _logger.LogInformation("Auto meridian flip complete; live stacking continues.");
         } else {
