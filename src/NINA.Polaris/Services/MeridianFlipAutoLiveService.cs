@@ -42,6 +42,10 @@ public class MeridianFlipAutoLiveService : BackgroundService {
     // Poll cadence. The flip window is minutes wide, so 20 s is plenty
     // responsive without burning CPU on a Pi.
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(20);
+    // Close to the flip the capture loop is already holding for it, so poll
+    // fast: every second between the flip time and the poll is dead sky.
+    private static readonly TimeSpan NearFlipPollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan NearFlipWindow = TimeSpan.FromMinutes(3);
 
     // True once we've auto-flipped for the current meridian crossing.
     // Re-armed when HA goes clearly negative again (target rising).
@@ -94,6 +98,20 @@ public class MeridianFlipAutoLiveService : BackgroundService {
     public static bool AutoFlipDue(bool sawCrossing, double hoursUntilFlip)
         => sawCrossing && hoursUntilFlip <= 0 && hoursUntilFlip > -6.0;
 
+    /// <summary>When the auto flip will run for the target being stacked, or
+    /// null when none is armed: the flip for this crossing already ran, or the
+    /// target was acquired already west of the meridian and is never flipped.
+    /// A target still east is armed, because the service will watch it cross.
+    /// After an attempt that did not flip, the next one is at the retry time.</summary>
+    public static DateTime? LiveFlipDueAt(DateTime nowUtc, bool sawCrossing, bool flippedThisCrossing,
+            double hourAngle, double hoursUntilFlip, DateTime? retryNotBefore) {
+        if (flippedThisCrossing) return null;
+        if (!sawCrossing && hourAngle >= 0) return null;
+        if (hoursUntilFlip <= -6.0) return null;
+        if (retryNotBefore is { } retry && retry > nowUtc) return retry;
+        return nowUtc + TimeSpan.FromHours(hoursUntilFlip);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         // Small startup delay so equipment + profile are settled.
         try { await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken); }
@@ -103,14 +121,19 @@ public class MeridianFlipAutoLiveService : BackgroundService {
             try { await TickAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) {
+                _meridian.LiveFlipDueUtc = null;
                 _logger.LogDebug(ex, "Auto meridian-flip tick failed (non-fatal)");
             }
-            try { await Task.Delay(PollInterval, stoppingToken); }
+            var due = _meridian.LiveFlipDueUtc;
+            var delay = due is { } d && d - DateTime.UtcNow < NearFlipWindow
+                ? NearFlipPollInterval : PollInterval;
+            try { await Task.Delay(delay, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
     }
 
     private async Task TickAsync(CancellationToken ct) {
+        _meridian.LiveFlipDueUtc = null;
         if (!_meridian.Settings.AutoFlipDuringLiveStack) return;
         // Only while a live stack is actively integrating. A stack that isn't
         // running resets the crossing-observation gate so a fresh stack must
@@ -159,6 +182,9 @@ public class MeridianFlipAutoLiveService : BackgroundService {
         // flip point again (a new target rising, or the next night).
         if (hoursUntilFlip > 0.25) _flippedThisCrossing = false;
 
+        _meridian.LiveFlipDueUtc = LiveFlipDueAt(DateTime.UtcNow, _sawCrossing, _flippedThisCrossing,
+            ha, hoursUntilFlip, _meridian.RetryNotBefore);
+
         if (_flippedThisCrossing) return;
         if (_meridian.State != MeridianFlipState.Idle) return;
         if (_meridian.RetryNotBefore is { } retry && DateTime.UtcNow < retry) return;
@@ -181,6 +207,7 @@ public class MeridianFlipAutoLiveService : BackgroundService {
             "(RA={Ra:F4}h, Dec={Dec:F3}deg). Triggering flip; recentre on {Ref}.", raHours, dec,
             reference is { } r ? $"the stack's reference field RA={r.RaHours:F4}h Dec={r.DecDeg:F4}" : "the field solved before the flip");
         _flippedThisCrossing = true;
+        _meridian.LiveFlipDueUtc = null;
 
         var ok = await _meridian.ExecuteFlipAsync(raHours, dec,
             new FlipSkyTarget(reference?.RaHours, reference?.DecDeg, SolveAndSyncFirst: true), ct);
@@ -191,7 +218,10 @@ public class MeridianFlipAutoLiveService : BackgroundService {
                 _meridian.LastFlipError ?? "unknown");
             // The mount stayed on its side of the pier: still due, once the
             // retry time has passed.
-            if (_meridian.RetryNotBefore != null) _flippedThisCrossing = false;
+            if (_meridian.RetryNotBefore != null) {
+                _flippedThisCrossing = false;
+                _meridian.LiveFlipDueUtc = _meridian.RetryNotBefore;
+            }
         }
     }
 }

@@ -1171,7 +1171,8 @@ public class LiveStackingService {
             reason, RejectedFrames);
     }
 
-    public async Task AddFrameAsync(IImageData imageData, CancellationToken ct = default) {
+    public async Task AddFrameAsync(IImageData imageData, CancellationToken ct = default,
+            DateTime? exposureEndedUtc = null) {
         // Disk persistence runs INDEPENDENTLY of whether the stacker
         // is currently armed and INDEPENDENTLY of whether the
         // duration cap was reached, the user opted to keep raw
@@ -1202,8 +1203,11 @@ public class LiveStackingService {
         // and settling, so any frame captured now is trailed/blurred.
         // Skip integration until the flip returns to Idle -- the frame is
         // still saved to disk (above) and the first good frame afterwards
-        // is re-oriented by the alignment probe in B1.
-        if (_meridian != null && _meridian.State != MeridianFlipState.Idle) {
+        // is re-oriented by the alignment probe in B1. The exception is the
+        // exposure the flip waited for: it ended guided, before the mount
+        // moved, and only reaches the stacker once the flip has started.
+        if (_meridian != null && _meridian.State != MeridianFlipState.Idle
+                && _meridian.MountMovedBefore(exposureEndedUtc ?? DateTime.UtcNow)) {
             FlipSinceLastIntegrated = true;
             RecordReject($"meridian flip in progress ({_meridian.State})");
             return;
