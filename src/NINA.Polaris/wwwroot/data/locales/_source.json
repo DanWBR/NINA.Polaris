@@ -167,6 +167,7 @@
   "(what modern browsers display):": "",
   "(what modern browsers show, copy this and Cmd/Ctrl+F it in your browser's cert-details dialog):": "",
   "(writer can't keep up with stream cadence)": "",
+  "⚠ Dropped frames:": "",
   "(your script)": "",
   "Clear queue": "",
   "Clear the upload queue? Files not yet sent stay on the host and can be synced again later.": "",
