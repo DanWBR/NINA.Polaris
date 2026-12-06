@@ -102,6 +102,7 @@
   "(what modern browsers display):": "(то, что отображают современные браузеры):",
   "(what modern browsers show, copy this and Cmd/Ctrl+F it in your browser's cert-details dialog):": "(то, что показывают современные браузеры; скопируйте это и найдите через Cmd/Ctrl+F в диалоге сведений о сертификате браузера):",
   "(writer can't keep up with stream cadence)": "(запись не успевает за темпом потока)",
+  "⚠ Dropped frames:": "⚠ Пропущенные кадры:",
   "(your script)": "(ваш скрипт)",
   "{disk} (new disk, needs setting up)": "{disk} (новый диск, нужна настройка)",
   "{disk} currently holds: {contents}. All of it will be lost.": "{disk} сейчас содержит: {contents}. Всё это будет потеряно.",

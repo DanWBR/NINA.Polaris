@@ -72,6 +72,7 @@
   "(what modern browsers display):": true,
   "(what modern browsers show, copy this and Cmd/Ctrl+F it in your browser's cert-details dialog):": true,
   "(writer can't keep up with stream cadence)": true,
+  "⚠ Dropped frames:": true,
   "(your script)": true,
   "{n} frame(s) already stacked. Continue adds to them; restart clears them and begins a fresh stack.": "{n} fotograma(s) ya apilados. Continuar suma a ellos; reiniciar los borra y empieza una pila nueva.",
   "× scaling)": true,
