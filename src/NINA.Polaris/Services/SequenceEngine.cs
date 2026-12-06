@@ -1193,7 +1193,7 @@ public class SequenceEngine {
         } catch (Exception ex) {
             _logger.LogWarning(ex, "Dither command failed, continuing sequence without dither");
         } finally {
-            _phd2.Settled -= OnSettled;
+            g.Settled -= OnSettled;
             _framesSinceDither = 0;
         }
     }
