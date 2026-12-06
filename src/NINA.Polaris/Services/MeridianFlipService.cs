@@ -21,14 +21,16 @@ namespace NINA.Polaris.Services;
 ///
 /// Math (LST + hour angle + time-to-meridian) is static so it can be
 /// unit-tested without any equipment. The runtime flip workflow:
-///   1. Pause guiding (PHD2) if running
+///   1. Wait for the exposure in progress to end, still guided, then stop
+///      guiding
 ///   2. Re-slew to the current target, mount firmware flips when crossing
 ///      the meridian threshold; a mount that reports its pier side and stays
 ///      on the same one has not flipped, and the flip is tried again later
 ///   3. Wait for IsSlewing to clear + settle delay
 ///   4. Plate solve + center via SlewCenterService
 ///   5. Optional auto-focus after flip (filter offsets may shift focus)
-///   6. Resume guiding
+///   6. Start guiding again and wait for it to settle, so the next
+///      exposure starts guided
 ///
 /// The service is driven by the SequenceEngine between frames. It only
 /// reads mount state, never holds it for long, so a manual flip can be
@@ -58,6 +60,44 @@ public class MeridianFlipService {
     /// left the mount on the pier side it started on): no new attempt before
     /// this time. Null once the attempts are used up, or after a success.</summary>
     public DateTime? RetryNotBefore { get; private set; }
+
+    /// <summary>When the LIVE stacking auto flip will run, while one is armed
+    /// for the target being stacked; null otherwise. Set by
+    /// <see cref="MeridianFlipAutoLiveService"/>, read by the LIVE capture loop
+    /// so it does not open an exposure the flip would cut short.</summary>
+    public DateTime? LiveFlipDueUtc { get; set; }
+
+    /// <summary>When the current flip started to move the mount, or null
+    /// before it does.</summary>
+    private DateTime? _moveStartedUtc;
+
+    /// <summary>True when the flip in progress had already started to move the
+    /// mount at <paramref name="utc"/>. A frame whose exposure ended before
+    /// that was taken guided on a still mount and is good.</summary>
+    public bool MountMovedBefore(DateTime utc) => _moveStartedUtc is { } m && m < utc;
+
+    /// <summary>How far ahead of the LIVE flip the capture loop stops opening
+    /// exposures, on top of the exposure length: the download, and the poll of
+    /// the auto flip service.</summary>
+    internal static readonly TimeSpan LiveFlipMargin = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long after the LIVE flip time the capture loop keeps
+    /// waiting for the flip to start, before it goes back to imaging.</summary>
+    internal static readonly TimeSpan LiveFlipGrace = TimeSpan.FromSeconds(90);
+
+    /// <summary>Should the LIVE loop hold the next exposure for the flip? Yes
+    /// when the flip is due before the exposure would end, and until a little
+    /// after the flip time, so the flip starts with no exposure open.</summary>
+    internal static bool HoldLiveExposureForFlip(DateTime nowUtc, DateTime? flipDueUtc, double exposureSeconds) {
+        if (flipDueUtc is not { } due) return false;
+        if (due < nowUtc - LiveFlipGrace) return false;
+        return due < nowUtc + TimeSpan.FromSeconds(Math.Max(0, exposureSeconds)) + LiveFlipMargin;
+    }
+
+    /// <summary>Settle used when guiding starts again after the flip.</summary>
+    internal const double GuideSettlePixels = 1.5;
+    internal const int GuideSettleSeconds = 10;
+    internal const int GuideSettleTimeoutSeconds = 60;
 
     /// <summary>How long to wait before re-slewing again after a mount that
     /// stayed on its side of the pier.</summary>
@@ -504,6 +544,7 @@ public class MeridianFlipService {
             State = MeridianFlipState.Pausing;
             LastFlipError = null;
             RetryNotBefore = null;
+            _moveStartedUtc = null;
         }
 
         // Capture the active guider once so pause + resume target the same
@@ -512,20 +553,23 @@ public class MeridianFlipService {
         bool wasGuiding = false;
         bool? trackingBefore = null;
         try {
-            // 1. Pause the active guider if guiding
+            // 1. Never slew mid-exposure, and keep guiding until it ends. State
+            // is already non-Idle, so the LIVE loop is holding off the next
+            // exposure; the one still running finishes guided and is kept.
+            // Guiding used to be paused first, so the end of that exposure ran
+            // unguided and the frame was lost at every flip.
+            await WaitForExposureIdleAsync(_cts!.Token);
+
+            // 1b. Stop the guider. After the flip and the recentre the guide
+            // star is somewhere else on the guide camera, so guiding starts
+            // again from scratch rather than resuming on the old lock position.
             if (guider.IsConnected && guider.IsGuiding) {
-                _logger.LogInformation("Meridian flip: pausing guider ({Backend})", guider.Backend);
+                _logger.LogInformation("Meridian flip: stopping guider ({Backend})", guider.Backend);
                 wasGuiding = true;
-                try { await guider.PauseAsync(); } catch (Exception ex) {
-                    _logger.LogWarning(ex, "Guider pause failed (continuing)");
+                try { await guider.StopAsync(); } catch (Exception ex) {
+                    _logger.LogWarning(ex, "Guider stop failed (continuing)");
                 }
             }
-
-            // 1b. Never slew mid-exposure. The mount will not move while a capture
-            // is integrating anyway, and a slew then would waste the sub. State is
-            // already non-Idle, so the LIVE loop is holding off the next exposure;
-            // wait out the one still running before we move.
-            await WaitForExposureIdleAsync(_cts!.Token);
 
             // 1c. Where the field is on the sky, and the mount synced to it.
             (double RaHours, double DecDeg)? solvedField = null;
@@ -553,6 +597,7 @@ public class MeridianFlipService {
 
             var pierBefore = ReadPierSide();
             trackingBefore = ReadTracking();
+            _moveStartedUtc = DateTime.UtcNow;
             _logger.LogInformation("Meridian flip: re-slewing to RA={Ra:F4} Dec={Dec:F4} (pier side {Pier}, attempt {N})",
                 targetRaHours, targetDecDeg, SideName(pierBefore), FailedAttempts + 1);
             await _equip.Telescope.SlewAsync(targetRaHours, targetDecDeg, _cts!.Token);
@@ -569,11 +614,7 @@ public class MeridianFlipService {
                     SideName(pierAfter), attempts,
                     retryAt == null ? "no further automatic attempts" : $"the flip is tried again in {StayedOnSideRetry.TotalMinutes:F0} min");
                 await RestoreTrackingAsync(trackingBefore);
-                if (wasGuiding && guider.IsConnected) {
-                    try { await guider.ResumeAsync(); } catch (Exception ex) {
-                        _logger.LogWarning(ex, "Guider resume failed");
-                    }
-                }
+                if (wasGuiding) await RestartGuidingAsync(guider, waitForSettle: true, _cts.Token);
                 lock (_stateLock) {
                     State = MeridianFlipState.Idle;
                     FailedAttempts = attempts;
@@ -633,17 +674,14 @@ public class MeridianFlipService {
                 }
             }
 
-            // 6. Resume guiding
-            if (wasGuiding && guider.IsConnected) {
+            // 6. Start guiding again, and hold the capture until it settles,
+            // so the first exposure after the flip is guided from its start.
+            // PHD2 flips its calibration through its own setting; the native
+            // guider mirrors its saved calibration for the new pier side when
+            // guiding starts.
+            if (wasGuiding) {
                 State = MeridianFlipState.ResumingGuiding;
-                _logger.LogInformation("Meridian flip: resuming guider ({Backend})", guider.Backend);
-                try { await guider.ResumeAsync(); } catch (Exception ex) {
-                    _logger.LogWarning(ex, "Guider resume failed");
-                }
-                // The guider may need to re-establish after a flip: PHD2 handles
-                // that via its own auto-flip-calibration setting; the native
-                // guider mirrors/recalibrates on its pier-side change. We don't
-                // force either here.
+                await RestartGuidingAsync(guider, waitForSettle: true, _cts.Token);
             }
 
             lock (_stateLock) {
@@ -662,10 +700,8 @@ public class MeridianFlipService {
                 State = MeridianFlipState.Idle;
                 LastFlipError = "Cancelled";
             }
-            // Try to resume guiding even on cancel
-            if (wasGuiding && guider.IsConnected) {
-                try { await guider.ResumeAsync(); } catch { }
-            }
+            // Start guiding again even on cancel
+            if (wasGuiding) await RestartGuidingAsync(guider, waitForSettle: false, CancellationToken.None);
             return false;
         } catch (Exception ex) {
             int attempts = FailedAttempts + 1;
@@ -685,13 +721,48 @@ public class MeridianFlipService {
                     : $"{ex.Message} (trying again in {FailedFlipRetry.TotalMinutes:F0} min)";
                 RetryNotBefore = retryAt;
             }
-            if (wasGuiding && guider.IsConnected) {
-                try { await guider.ResumeAsync(); } catch { }
-            }
+            if (wasGuiding) await RestartGuidingAsync(guider, waitForSettle: false, CancellationToken.None);
             return false;
         } finally {
             _cts?.Dispose();
             _cts = null;
+        }
+    }
+
+    /// <summary>Start the guider again after the flip and, when asked, wait
+    /// until it has settled. A guider that does not start or settle is logged
+    /// and the flip carries on: imaging resumes either way.</summary>
+    private async Task RestartGuidingAsync(IGuider guider, bool waitForSettle, CancellationToken ct) {
+        if (!guider.IsConnected) return;
+        var settled = new TaskCompletionSource<SettleResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnSettled(SettleResult r) => settled.TrySetResult(r);
+        guider.Settled += OnSettled;
+        try {
+            _logger.LogInformation("Meridian flip: starting guider again ({Backend})", guider.Backend);
+            await guider.StartGuidingAsync(GuideSettlePixels, GuideSettleSeconds, GuideSettleTimeoutSeconds,
+                recalibrate: false, ct);
+            if (!waitForSettle) return;
+            if (!guider.IsGuiding) {
+                _logger.LogWarning("Meridian flip: the guider did not start guiding (state {State}); imaging resumes unguided",
+                    guider.AppState);
+                return;
+            }
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(TimeSpan.FromSeconds(GuideSettleTimeoutSeconds + 10));
+            try {
+                var r = await settled.Task.WaitAsync(wait.Token);
+                if (r.Status == 0) _logger.LogInformation("Meridian flip: guiding settled");
+                else _logger.LogWarning("Meridian flip: guiding did not settle ({Error}); imaging resumes", r.Error);
+            } catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+                _logger.LogWarning("Meridian flip: guiding did not settle within {Sec}s; imaging resumes",
+                    GuideSettleTimeoutSeconds + 10);
+            }
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            throw;
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "Meridian flip: starting the guider again failed");
+        } finally {
+            guider.Settled -= OnSettled;
         }
     }
 

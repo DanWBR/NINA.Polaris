@@ -205,11 +205,18 @@ public sealed class LiveCaptureService {
                 var cam = await WaitForCameraReadyAsync(ct);
                 if (cam == null) break;
 
+                // Don't open an exposure the LIVE meridian flip would cut
+                // short: hold it, still guiding, until the flip has run, and
+                // start it afterwards from the top (which waits out the flip).
+                if (await HoldForMeridianFlipAsync(ct)) continue;
+                if (ct.IsCancellationRequested) break;
+
                 // Park here if a synchronized dither round is in flight.
                 await _barrier.BeforeSubAsync("main", ct);
                 if (ct.IsCancellationRequested) break;
 
                 IImageData image;
+                DateTime exposureEndedUtc;
                 try {
                     var opts = new CaptureOptions(
                         Gain: Gain > 0 ? Gain : (int?)null,
@@ -220,6 +227,7 @@ public sealed class LiveCaptureService {
                     using (_captureProgress.Begin("live", ExposureSeconds))
                         image = await CameraCaptureGate.RunAsync(
                             () => cam.CaptureAsync(ExposureSeconds, opts, ct), ct);
+                    exposureEndedUtc = DateTime.UtcNow;
                 } catch (OperationCanceledException) {
                     break;
                 } catch (Exception ex) {
@@ -238,7 +246,7 @@ public sealed class LiveCaptureService {
                         _liveStack.SaveFrameIfEnabled(image);
                     } else if (_liveStack.IsRunning) {
                         if (ExposureSeconds > 0) _liveStack.AverageExposureSec = ExposureSeconds;
-                        await _liveStack.AddFrameAsync(image, ct);
+                        await _liveStack.AddFrameAsync(image, ct, exposureEndedUtc);
                     } else {
                         // Not accumulating (live view only): relay for the
                         // preview AND still archive the raw frame when the user
@@ -286,6 +294,23 @@ public sealed class LiveCaptureService {
                 _logger.LogWarning(ex, "Run log could not be closed");
             }
         }
+    }
+
+    /// <summary>Hold while the LIVE meridian flip is due before an exposure
+    /// started now would end. Returns true when it held, so the caller goes
+    /// back to the top of the loop.</summary>
+    private async Task<bool> HoldForMeridianFlipAsync(CancellationToken ct) {
+        if (!MeridianFlipService.HoldLiveExposureForFlip(DateTime.UtcNow, _meridian.LiveFlipDueUtc, ExposureSeconds))
+            return false;
+        _logger.LogInformation(
+            "Server LIVE: holding the next {Exp:0.#}s exposure for the meridian flip at {Due:HH:mm:ss} UTC; guiding continues",
+            ExposureSeconds, _meridian.LiveFlipDueUtc);
+        while (!ct.IsCancellationRequested
+               && _meridian.State == MeridianFlipState.Idle
+               && MeridianFlipService.HoldLiveExposureForFlip(DateTime.UtcNow, _meridian.LiveFlipDueUtc, ExposureSeconds)) {
+            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { break; }
+        }
+        return true;
     }
 
     /// <summary>True while the camera should NOT start a new LIVE sub: a
