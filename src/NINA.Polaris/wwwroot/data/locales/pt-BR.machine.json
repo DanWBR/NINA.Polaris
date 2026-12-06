@@ -3621,5 +3621,6 @@
   "Sensitivity": true,
   "Min size": true,
   "Sensitivity sets how deep a shadow counts as a mote. Min size and feather are a percent of the long side; feather softens the correction edge. Strength scales how much is applied. The blue circles mark what will be corrected.": true,
-  "No motes": true
+  "No motes": true,
+  "⚠ Dropped frames:": true
 }
