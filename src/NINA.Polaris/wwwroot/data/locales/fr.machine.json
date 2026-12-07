@@ -3620,5 +3620,7 @@
   "Zoom the histogram to the data": true,
   "Zoom to fit (whole frame)": true,
   "ZWO preset gains": true,
-  "ZWO preset gains, L=": true
+  "ZWO preset gains, L=": true,
+  "Slew & Center measures the framing too. After you turn the camera, press Measure framing.": true,
+  "Take a solve frame, plate solve it and work out how far to turn the camera": true
 }
