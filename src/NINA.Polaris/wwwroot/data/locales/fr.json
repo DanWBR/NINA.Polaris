@@ -5011,7 +5011,7 @@
   "Measuring…": "Mesure…",
   "Other way": "Dans l'autre sens",
   "Looking at the back of the camera. Turn it, then measure again.": "Vue depuis l'arrière de la caméra. Tournez, puis mesurez à nouveau.",
-  "Take a PREVIEW exposure first, then Measure framing.": "Faites une pose dans PREVIEW, puis mesurez le cadrage.",
+  "Slew & Center measures the framing too. After you turn the camera, press Measure framing.": "Slew & Center mesure aussi le cadrage. Après avoir tourné la caméra, appuyez sur Mesurer le cadrage.",
   "Turn the camera {d}° clockwise": "Tournez la caméra de {d}° dans le sens horaire",
   "Turn the camera {d}° counter-clockwise": "Tournez la caméra de {d}° dans le sens antihoraire",
   "Framing is within tolerance, nothing to turn": "Cadrage dans la tolérance, rien à tourner",
@@ -5770,5 +5770,6 @@
   "Safety Monitor": "Moniteur de sécurité",
   "Not answering. A sequence with a Safety trigger stops while it is like this.": "Ne répond pas. Une séquence avec le déclencheur Safety s'arrête tant qu'il reste dans cet état.",
   "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "Une séquence avec le déclencheur Safety ou avec Loop While Safe s'arrête quand le moniteur indique que ce n'est pas sûr ou ne répond plus.",
-  "Run Alpaca Discover to find safety monitors": "Lancez Alpaca Discover pour trouver des moniteurs de sécurité"
+  "Run Alpaca Discover to find safety monitors": "Lancez Alpaca Discover pour trouver des moniteurs de sécurité",
+  "Take a solve frame, plate solve it and work out how far to turn the camera": "Prend une image de résolution, la résout et calcule de combien tourner la caméra"
 }

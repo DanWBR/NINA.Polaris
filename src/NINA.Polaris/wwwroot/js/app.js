@@ -34797,9 +34797,10 @@ function ninaApp() {
 
         skyRotTolerance: 1.0,
 
-        /// One measurement: solve the latest frame, then ask the host how far
-        /// to turn. Needs a frame on the relay, which any PREVIEW exposure or
-        /// a running stream provides.
+        /// One measurement: take a solve frame with the Slew & Center
+        /// settings, solve it, then ask the host how far to turn. It takes its
+        /// own frame because the camera was just turned by hand, so any frame
+        /// already on the relay shows the old angle.
         async skyRotMeasure() {
             if (!Number.isFinite(this.skyTargetRotDeg)) {
                 this.toast('Set a framing angle first', 'warn');
@@ -34810,6 +34811,14 @@ function ninaApp() {
             this.filesSolveLog = '';
             this.filesSolveLiveActive = true;
             try {
+                await this.apiPost('/api/camera/capture', {
+                    exposure: (this.slewCenter && this.slewCenter.exposureSec) || 3,
+                    gain: (this.slewCenter && this.slewCenter.gain != null) ? this.slewCenter.gain : 100,
+                    binning: 1,
+                    saveToDisk: false,
+                    feedLiveStack: false,
+                    kind: 'preview'
+                }, { timeout: 60000 });
                 const body = {};
                 if (this.mount?.connected
                         && Number.isFinite(this.mount.ra)
@@ -34851,6 +34860,31 @@ function ninaApp() {
                 this.filesSolveLiveActive = false;
             }
         },
+
+        /// Slew & Center without a rotator already measured the framing on
+        /// its own solve and carries the hand-turn instruction on the job, so
+        /// the panel shows it without a second frame and a second solve.
+        /// Applied once per solve, so a tap on "Other way" between polls is
+        /// not overwritten by the same answer again.
+        _skyRotAdviceFromJob(data) {
+            if (!Number.isFinite(data?.manualRotationTurnDeg)) return;
+            const key = `${data.jobId}:${data.iteration}:${data.manualRotationTurnDeg}`;
+            if (this._skyRotJobAdviceKey === key) return;
+            this._skyRotJobAdviceKey = key;
+            const dir = data.manualRotationDirection || 'none';
+            this.skyRotAdvice = {
+                solvedPa: data.rotation,
+                targetPa: data.targetRotation,
+                turnDeg: data.manualRotationTurnDeg,
+                direction: dir,
+                withinTolerance: dir === 'none',
+                mirrored: data.manualRotationMirrored === true,
+                reversed: this.manualRotatorReverse
+            };
+            this._skyRotLastTurn = data.manualRotationTurnDeg;
+            this.skyRotAdjust = true;
+        },
+        _skyRotJobAdviceKey: null,
 
         /// Ask the host to turn one solve into a turn instruction. Server side
         /// so the parity rule and the rig's reverse flag live in one place.
@@ -49350,6 +49384,7 @@ function ninaApp() {
                         rotationDeg: data.rotation
                     });
                 }
+                this._skyRotAdviceFromJob(data);
 
                 if (data.state === 'centered') {
                     this.stopSlewCenterPolling();

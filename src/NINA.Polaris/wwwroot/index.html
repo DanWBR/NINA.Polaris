@@ -11059,7 +11059,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                             <div class="sky-rot-row">
                                 <button class="btn btn-sm btn-primary" @click="skyRotMeasure()"
                                         :disabled="skyRotMeasuring"
-                                        title="Plate solve the last frame and work out how far to turn the camera">
+                                        title="Take a solve frame, plate solve it and work out how far to turn the camera">
                                     <span x-show="!skyRotMeasuring">Measure framing</span>
                                     <span x-show="skyRotMeasuring" x-cloak>Measuring…</span>
                                 </button>
@@ -11077,7 +11077,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                 </div>
                             </template>
                             <p class="hint" x-show="!skyRotAdvice">
-                                Take a PREVIEW exposure first, then Measure framing.
+                                Slew &amp; Center measures the framing too. After you turn the camera, press Measure framing.
                             </p>
                         </div>
                     </div>
