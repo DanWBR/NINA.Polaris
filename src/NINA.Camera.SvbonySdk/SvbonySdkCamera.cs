@@ -282,7 +282,12 @@ public sealed class SvbonySdkCamera : ICamera {
 
     public Task SetIsoAsync(int iso, CancellationToken ct = default) => Task.CompletedTask;
 
+    // Set by AbortExposureAsync so the still poll stops waiting for a frame
+    // that the stopped capture will never deliver.
+    private volatile bool _stillAborted;
+
     public Task AbortExposureAsync(CancellationToken ct = default) {
+        _stillAborted = true;
         lock (_sdk) { try { SVBStopVideoCapture(_cameraId); } catch { } }
         State = CameraStates.Idle;
         return Task.CompletedTask;
@@ -340,6 +345,7 @@ public sealed class SvbonySdkCamera : ICamera {
             int waitMs = (int)(exposureSeconds * 1000) + 8000;
 
             State = CameraStates.Exposing;
+            _stillAborted = false;
             if (_isTriggerCam) {
                 // Soft-trigger mode = exact on-demand exposure. In the NORMAL
                 // (continuous) video mode the SDK hands back whatever frame is
@@ -382,8 +388,13 @@ public sealed class SvbonySdkCamera : ICamera {
                     // Let the mode + exposure value latch before triggering.
                     Thread.Sleep(20);
                     lock (_sdk) Check(SVBSendSoftTrigger(_cameraId), "SVBSendSoftTrigger");
-                    SVB_ERROR_CODE err;
-                    lock (_sdk) err = SVBGetVideoData(_cameraId, bytes, new CLong(bytes.Length), waitMs);
+                    // Short polls with the lock taken per call, like the video
+                    // pull loop and N.I.N.A.'s own SVBony driver: one wait for
+                    // the whole exposure held the SDK lock that every
+                    // temperature and cooler read needs (issue #101).
+                    var err = NINA.Image.Portable.Streaming.StillFramePoll.Wait(wait => {
+                        lock (_sdk) return SVBGetVideoData(_cameraId, bytes, new CLong(bytes.Length), wait);
+                    }, SVB_ERROR_CODE.SVB_ERROR_TIMEOUT, waitMs, () => _stillAborted, ct);
                     Check(err, "SVBGetVideoData");
                 } finally {
                     lock (_sdk) { try { SVBStopVideoCapture(_cameraId); } catch { } }
@@ -413,8 +424,9 @@ public sealed class SvbonySdkCamera : ICamera {
                     for (int attempt = 1; ; attempt++) {
                         ct.ThrowIfCancellationRequested();
                         long t0 = Environment.TickCount64;
-                        SVB_ERROR_CODE err;
-                        lock (_sdk) err = SVBGetVideoData(_cameraId, bytes, new CLong(bytes.Length), waitMs);
+                        var err = NINA.Image.Portable.Streaming.StillFramePoll.Wait(wait => {
+                            lock (_sdk) return SVBGetVideoData(_cameraId, bytes, new CLong(bytes.Length), wait);
+                        }, SVB_ERROR_CODE.SVB_ERROR_TIMEOUT, waitMs, () => _stillAborted, ct);
                         Check(err, "SVBGetVideoData");
                         long elapsedMs = Environment.TickCount64 - t0;
                         if (exposureSeconds <= 0.05 || elapsedMs >= minIntegrationMs || attempt >= 3)
