@@ -269,7 +269,12 @@ public sealed class PlayerOneSdkCamera : ICamera {
 
     public Task SetIsoAsync(int iso, CancellationToken ct = default) => Task.CompletedTask;
 
+    // Set by AbortExposureAsync so the still poll stops waiting for a frame
+    // that the stopped exposure will never deliver.
+    private volatile bool _stillAborted;
+
     public Task AbortExposureAsync(CancellationToken ct = default) {
+        _stillAborted = true;
         lock (_sdk) { try { POAStopExposure(_cameraId); } catch { } }
         State = CameraStates.Idle;
         return Task.CompletedTask;
@@ -326,8 +331,11 @@ public sealed class PlayerOneSdkCamera : ICamera {
             ApplyExposureGain(exposureSeconds, opts?.Gain, opts?.Offset);
             GetRoi(out var w, out var h);
             var bytes = new byte[(long)w * h * BytesPerPixel()];
-            int waitMs = (int)(exposureSeconds * 1000 * 2 + 500);
+            // Upper bound for the whole wait, never under the readout margin the
+            // other native stills use.
+            int waitMs = (int)Math.Max(exposureSeconds * 1000 * 2 + 500, exposureSeconds * 1000 + 8000);
             State = CameraStates.Exposing;
+            _stillAborted = false;
             lock (_sdk) {
                 // Same defensive stop the stream path does (see
                 // StartVideoStreamAsync, whose comment names POAStartExposure as
@@ -340,8 +348,22 @@ public sealed class PlayerOneSdkCamera : ICamera {
                 Check(POAStartExposure(_cameraId, POABool.POA_TRUE), "POAStartExposure");
             }
             try {
-                POAErrors err;
-                lock (_sdk) err = POAGetImageData(_cameraId, bytes, new CLong(bytes.Length), waitMs);
+                // Poll POAImageReady (the same wait N.I.N.A. uses) and fetch the
+                // data only once it is there, so the SDK lock is held for one
+                // short call at a time. Waiting inside POAGetImageData held it
+                // for the whole exposure, and every temperature and cooler read
+                // queued behind it (issue #101).
+                var err = NINA.Image.Portable.Streaming.StillFramePoll.Wait(wait => {
+                    var ready = POABool.POA_FALSE;
+                    POAErrors rc;
+                    lock (_sdk) rc = POAImageReady(_cameraId, ref ready);
+                    if (rc != POAErrors.POA_OK) return rc;
+                    if (ready != POABool.POA_TRUE) {
+                        Thread.Sleep(Math.Min(wait, 50));
+                        return POAErrors.POA_ERROR_TIMEOUT;
+                    }
+                    lock (_sdk) return POAGetImageData(_cameraId, bytes, new CLong(bytes.Length), wait);
+                }, POAErrors.POA_ERROR_TIMEOUT, waitMs, () => _stillAborted, ct);
                 Check(err, "POAGetImageData");
             } finally {
                 lock (_sdk) { try { POAStopExposure(_cameraId); } catch { } }

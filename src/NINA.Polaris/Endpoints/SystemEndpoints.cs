@@ -207,7 +207,7 @@ public static class SystemEndpoints {
             });
         });
 
-        group.MapGet("/status", (EquipmentManager equip) => {
+        group.MapGet("/status", (EquipmentManager equip, EquipmentSnapshotService snapshot) => {
             var process = Process.GetCurrentProcess();
             // PA-7: surface the auto-incrementing 0.1.{days}.{seconds/2}
             // version that NINA.Polaris.csproj computes at build time.
@@ -234,7 +234,10 @@ public static class SystemEndpoints {
                 memoryMb = process.WorkingSet64 / (1024 * 1024),
                 uptime = (DateTime.UtcNow - process.StartTime.ToUniversalTime()).ToString(@"d\.hh\:mm\:ss"),
                 dotnetVersion = RuntimeInformation.FrameworkDescription,
-                equipment = equip.GetEquipmentStatus()
+                // The snapshot the status tick serves, refreshed every second
+                // on its own thread, so a device that blocks a read (issue
+                // #101: a camera mid-exposure) cannot hold up this request.
+                equipment = snapshot.Latest ?? equip.GetEquipmentStatus()
             });
         });
 
