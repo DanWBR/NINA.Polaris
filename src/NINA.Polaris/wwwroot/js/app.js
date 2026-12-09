@@ -9455,6 +9455,34 @@ function ninaApp() {
                     });
                 } catch (_) {}
             });
+            // Alpine reports a bad x-for key (and its other template faults)
+            // only through console.warn, with the template element as an
+            // argument, so the host log saw the TypeError that followed but
+            // never which list it came from. Forward those warnings with the
+            // element's directive, once per distinct message.
+            const warn = console.warn;
+            const seen = new Set();
+            console.warn = function (...args) {
+                try {
+                    const first = args[0];
+                    if (typeof first === 'string' && first.startsWith('Alpine Warning')) {
+                        const where = args.filter(a => a instanceof Element).map(el => {
+                            const attr = ['x-for', ':key', 'x-show', 'x-text', 'x-data']
+                                .filter(n => el.hasAttribute(n))
+                                .map(n => `${n}="${el.getAttribute(n)}"`).join(' ');
+                            return `<${el.tagName.toLowerCase()} ${attr}>`;
+                        }).join(' ');
+                        const keys = args.filter(a => typeof a === 'string' || typeof a === 'number')
+                            .slice(1).map(String).join(', ');
+                        const line = `${first.split('\n')[0]} ${where}${keys ? ' key=' + keys : ''}`;
+                        if (!seen.has(line) && seen.size < 20) {
+                            seen.add(line);
+                            self._logFromClient('warn', line, { source: 'alpine' });
+                        }
+                    }
+                } catch (_) {}
+                return warn.apply(this, args);
+            };
         },
 
         // DBGLOG-6: queue a single client-side entry. Debounced flush
