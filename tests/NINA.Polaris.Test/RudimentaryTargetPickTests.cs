@@ -31,7 +31,7 @@ public class RudimentaryTargetPickTests {
     [Test]
     public void TheSearchEndpointSendsRaAndDec() {
         var sky = Src("Endpoints", "SkyEndpoints.cs");
-        var search = sky.Substring(sky.IndexOf("\"/catalog/search\"", System.StringComparison.Ordinal), 600);
+        var search = sky.Substring(sky.IndexOf("\"/catalog/search\"", System.StringComparison.Ordinal), 2000);
         Assert.That(search, Does.Contain("ra = o.Ra"));
         Assert.That(search, Does.Contain("dec = o.Dec"));
     }

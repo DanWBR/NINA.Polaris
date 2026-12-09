@@ -177,8 +177,27 @@ public static class SkyEndpoints {
             return Results.Ok(new { jobId, state = "cancelled" });
         });
 
-        group.MapGet("/catalog/search", (string query, SkyCatalogService catalog) => {
+        group.MapGet("/catalog/search", async (string query, SkyCatalogService catalog,
+                NINA.Polaris.Services.Sky.SesameResolver sesame, CancellationToken ct) => {
             var results = catalog.Search(query);
+            // Nothing in the bundled catalogue: ask Sesame (SIMBAD, NED,
+            // VizieR) when the host is online. Most of the PGC lives only
+            // there; without internet this times out and changes nothing.
+            if (results.Count == 0) {
+                var name = NINA.Polaris.Services.Sky.DesignationQuery.Canonical(query);
+                var hit = await sesame.ResolveAsync(name, ct);
+                if (hit != null) {
+                    results = [new CatalogObject {
+                        Name = hit.Name,
+                        Ra = hit.RaHours,
+                        Dec = hit.DecDeg,
+                        Magnitude = hit.Magnitude ?? 99.0,
+                        Type = hit.Type,
+                        CommonName = hit.CommonName,
+                        Aliases = hit.Aliases.ToArray()
+                    }];
+                }
+            }
             return Results.Ok(new {
                 query,
                 results = results.Select(o => new {

@@ -117,9 +117,17 @@ public class DsoCatalog {
                 FROM objects
                 WHERE name = $name COLLATE NOCASE
                    OR aliases LIKE $aliasLike COLLATE NOCASE
+                -- The exact name, then a whole alias token, before a plain
+                -- substring: otherwise 'PGC 2557' could land on 'PGC 25570'.
+                ORDER BY (name = $name COLLATE NOCASE) DESC,
+                         (aliases = $name COLLATE NOCASE
+                          OR aliases LIKE $name || '|%' COLLATE NOCASE
+                          OR aliases LIKE '%|' || $name COLLATE NOCASE
+                          OR aliases LIKE '%|' || $name || '|%' COLLATE NOCASE) DESC
                 LIMIT 1";
-            cmd.Parameters.AddWithValue("$name", name.Trim());
-            cmd.Parameters.AddWithValue("$aliasLike", $"%{name.Trim()}%");
+            var n = DesignationQuery.Canonical(name);
+            cmd.Parameters.AddWithValue("$name", n);
+            cmd.Parameters.AddWithValue("$aliasLike", $"%{n}%");
             using var rdr = cmd.ExecuteReader();
             return rdr.Read() ? ReadDso(rdr) : null;
         } catch (Exception ex) {
@@ -137,7 +145,8 @@ public class DsoCatalog {
 
     private IReadOnlyList<DsoObject> SearchSync(string query, int limit) {
         if (!IsAvailable || string.IsNullOrWhiteSpace(query)) return Array.Empty<DsoObject>();
-        var q = query.Trim();
+        // "M 31" -> "M31", "pgc 002557" -> "PGC 2557": the form the catalogue stores.
+        var q = DesignationQuery.Canonical(query);
         try {
             using var conn = new SqliteConnection($"Data Source={_dbPath};Mode=ReadOnly");
             conn.Open();
