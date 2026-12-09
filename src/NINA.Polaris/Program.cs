@@ -662,6 +662,9 @@ builder.Services.AddSingleton<NINA.Polaris.Services.Sky.ApassDownloadService>();
 // delegates to it when IsAvailable, falls back to the hardcoded
 // 150-object legacy list when missing.
 builder.Services.AddSingleton<NINA.Polaris.Services.Sky.DsoCatalog>();
+// Online fallback for names the bundled catalogue does not carry (most of
+// the PGC). Used by /api/sky/catalog/search only when it found nothing.
+builder.Services.AddSingleton<NINA.Polaris.Services.Sky.SesameResolver>();
 builder.Services.AddSingleton<NINA.Polaris.Services.Studio.FrameOperationsService>();
 builder.Services.AddSingleton<NINA.Polaris.Services.Editor.ImageEditService>();
 builder.Services.AddSingleton<NINA.Polaris.Services.Editor.ImageBlendService>();

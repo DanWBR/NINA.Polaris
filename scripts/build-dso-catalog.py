@@ -451,6 +451,35 @@ def with_extra_names(display: str, common_name):
     return ",".join(have) or None
 
 
+# Galaxy catalogues taken from OpenNGC's Identifiers column, so a search
+# for "PGC 2557" or "UGC 454" finds M31. Written the way people type them:
+# PGC and UGC numbers without padding, MCG and ESO in their usual form.
+IDENTIFIER_PATTERNS = [
+    (re.compile(r"^PGC\s*0*(\d+)$"), lambda m: f"PGC {m.group(1)}"),
+    (re.compile(r"^UGCA\s*0*(\d+)$"), lambda m: f"UGCA {m.group(1)}"),
+    (re.compile(r"^UGC\s*0*(\d+)$"), lambda m: f"UGC {m.group(1)}"),
+    (re.compile(r"^MCG\s*([+-])(\d+)-(\d+)-(\d+)$"),
+     lambda m: f"MCG {m.group(1)}{int(m.group(2)):02d}-{int(m.group(3)):02d}-{int(m.group(4)):03d}"),
+    (re.compile(r"^ESO\s*(\d+)-(\w+)$"),
+     lambda m: f"ESO {int(m.group(1)):03d}-{m.group(2)}"),
+]
+
+
+def openngc_identifier_aliases(row: dict) -> list:
+    """PGC, UGC, UGCA, MCG and ESO names from the Identifiers column."""
+    out = []
+    for raw in (row.get("Identifiers") or "").split(","):
+        token = raw.strip()
+        for rx, fmt in IDENTIFIER_PATTERNS:
+            m = rx.match(token)
+            if m:
+                alias = fmt(m)
+                if alias not in out:
+                    out.append(alias)
+                break
+    return out
+
+
 def ingest_openngc(csv_path: Path, rows: list) -> int:
     """Parse OpenNGC's NGC.csv. Returns # rows added."""
     if not csv_path.exists() or csv_path.stat().st_size == 0:
@@ -497,6 +526,8 @@ def ingest_openngc(csv_path: Path, rows: list) -> int:
             ic_xref = (row.get("IC") or "").strip()
             if ic_xref and cat != "IC":
                 aliases.append(f"IC {ic_xref.lstrip('0') or '0'}")
+            idents = openngc_identifier_aliases(row)
+            aliases += idents
             rows.append((
                 cat, cat_id, f"{cat} {cat_id}", common_name, type_str,
                 ra_h, dec_d, mag, maj_ax, constellation,
@@ -510,7 +541,7 @@ def ingest_openngc(csv_path: Path, rows: list) -> int:
                 rows.append((
                     "M", m_id, f"M{m_id}", common_name, type_str,
                     ra_h, dec_d, mag, maj_ax, constellation,
-                    f"{cat} {cat_id}"
+                    "|".join([f"{cat} {cat_id}"] + idents)
                 ))
                 added += 1
     print(f"  ingest_openngc: +{added} rows")
@@ -594,6 +625,8 @@ def ingest_openngc_addendum(csv_path: Path, rows: list) -> int:
             ic_xref = (row.get("IC") or "").strip()
             if ic_xref:
                 aliases.append(f"IC {ic_xref.lstrip('0') or '0'}")
+            idents = [a for a in openngc_identifier_aliases(row) if a != display]
+            aliases += idents
 
             rows.append((
                 cat, cat_id, display, common_name, type_str,
@@ -610,7 +643,7 @@ def ingest_openngc_addendum(csv_path: Path, rows: list) -> int:
                 rows.append((
                     "M", m_id, f"M{m_id}", common_name, type_str,
                     ra_h, dec_d, mag, maj_ax, constellation,
-                    display
+                    "|".join([display] + idents)
                 ))
                 added += 1
     print(f"  ingest_openngc_addendum: +{added} rows")
@@ -844,7 +877,10 @@ def add_caldwell_xrefs(rows: list) -> int:
         src = index.get(ref)
         if src is None:
             continue
-        # Inherit type / coords / mag / size / constellation from the NGC/IC.
+        # Inherit type / coords / mag / size / constellation from the NGC/IC,
+        # and its galaxy-catalogue names so "PGC 21396" finds C7 too.
+        idents = [a for a in (src[10] or "").split("|")
+                  if re.match(r"^(PGC|UGCA?|MCG|ESO) ", a)]
         rows.append((
             "C", c_id, f"C{c_id}",
             common or src[3],            # common_name
@@ -852,7 +888,7 @@ def add_caldwell_xrefs(rows: list) -> int:
             src[5], src[6],               # ra_h, dec_d
             src[7], src[8],               # mag, size
             src[9],                       # constellation
-            ref                           # alias: the NGC/IC name
+            "|".join([ref] + idents)      # aliases: the NGC/IC name first
         ))
         added += 1
     print(f"  add_caldwell_xrefs: +{added} rows")
