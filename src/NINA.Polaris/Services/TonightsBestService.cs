@@ -124,6 +124,11 @@ public class TonightsBestService {
             } else {
                 // Magnitude-less: keep only the big, imageable nebulae.
                 if (sizeArcmin < 10) continue;
+                // The survey catalogues from scripts/build-extra-catalogs.py
+                // hold thousands of dark clouds, faint nebulae and candidate
+                // clusters with sizes and without names. Only the ones people
+                // know by a name (God's Hand, the Snake) compete for a slot.
+                if (NamelessSurvey.Contains(dso.Catalog ?? "") && string.IsNullOrWhiteSpace(dso.CommonName)) continue;
             }
             var (peakAlt, peakAz, peakUtc) = PeakAltitude(dso.Ra, dso.Dec, nightStart, nightEnd, stepMinutes: 30);
             if (peakAlt < 30) continue;
@@ -416,6 +421,11 @@ public class TonightsBestService {
     /// enough for catalogues that disagree on a galaxy's centre, far below the
     /// separation of any two objects worth listing separately.</summary>
     internal const double DedupToleranceArcsec = 30.0;
+
+    /// <summary>Catalogues whose rows carry a size and no magnitude, and
+    /// enter the pool only when they also carry a common name.</summary>
+    internal static readonly HashSet<string> NamelessSurvey =
+        new(StringComparer.OrdinalIgnoreCase) { "B", "vdB", "Ced", "RCW", "Gum", "CG", "PN", "OCl" };
 
     /// <summary>
     /// One entry per physical object, under its most familiar name.

@@ -75,9 +75,28 @@ All sources are public-domain or openly licensed; Polaris itself
    License: Public domain via the CDS, Strasbourg.
 
 -------------------------------------------------------------------
+10. Nebula and cluster catalogues (scripts/build-extra-catalogs.py)
+-------------------------------------------------------------------
+   Barnard dark objects        VizieR VII/220A (Barnard 1927)
+   van den Bergh reflection    VizieR VII/21 (van den Bergh 1966)
+   Cederblad bright nebulae    VizieR VII/231 (Cederblad 1946)
+   RCW H-alpha regions         VizieR VII/216 (Rodgers, Campbell &
+                               Whiteoak 1960)
+   Planetary nebulae           VizieR V/84 (Acker et al. 1992,
+                               Strasbourg-ESO Catalogue)
+   Open clusters               VizieR B/ocl (Dias et al. 2002-2015)
+   Gum HII regions and         SIMBAD, through the CDS Sesame name
+   cometary globules (CG),     resolver (Gum 1955; Zealey et al. 1983)
+   and van den Bergh positions
+   License: Public domain via the CDS, Strasbourg.
+   SIMBAD acknowledgment, as requested by CDS:
+      "This research has made use of the SIMBAD database, operated at
+       CDS, Strasbourg, France (Wenger et al. 2000, A&AS 143, 9)."
+
+-------------------------------------------------------------------
 VizieR acknowledgment
 -------------------------------------------------------------------
-Catalogs 2-9 above were obtained from VizieR, the CDS Strasbourg
+Catalogs 2-10 above were obtained from VizieR, the CDS Strasbourg
 astronomical catalogues service. As requested by CDS, please cite:
 
    "This research has made use of the VizieR catalogue access tool,

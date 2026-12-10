@@ -39,7 +39,8 @@ public static class DesignationRank {
         "C" => 1,                                   // Caldwell
         "NGC" => 2,
         "IC" => 3,
-        "SH2" or "LBN" or "LDN" or "B" => 4,        // usually the only name there is
+        "SH2" or "LBN" or "LDN" or "B" or "VDB" or "CED"
+            or "RCW" or "GUM" or "CG" => 4,         // usually the only name there is
         "CR" or "MEL" or "TR" or "STOCK" => 5,      // open-cluster catalogues
         "ARP" or "HCG" or "VV" or "ABELL" or "AGC" => 8,
         "UGC" or "PGC" or "MCG" or "ESO" => 9,
