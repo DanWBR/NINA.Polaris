@@ -199,6 +199,14 @@ roughly 14 500 objects):
 | **Sh2** | 313 | CDS Vizier `VII/20/catalog` (Sharpless 1959) | Public domain |
 | **HCG** | 100 | CDS Vizier `VII/213/groups` (Hickson 1982/89) | Public domain |
 | **AGC** | 767 | CDS Vizier `VII/110A/table3` (Abell-Corwin-Olowin 1989) | Public domain |
+| **B** (Barnard) | 339 | CDS VizieR `VII/220A` (Barnard 1927) | Public domain |
+| **vdB** | 116 | CDS VizieR `VII/21` (van den Bergh 1966), positions from SIMBAD | Public domain |
+| **Ced** | 160 | CDS VizieR `VII/231` (Cederblad 1946) | Public domain |
+| **RCW** | 159 | CDS VizieR `VII/216` (Rodgers, Campbell & Whiteoak 1960) | Public domain |
+| **Gum** | 12 | SIMBAD through Sesame (Gum 1955) | Public domain |
+| **CG** | 38 | SIMBAD through Sesame (cometary globules, Zealey et al. 1983) | Public domain |
+| **PN** | 981 | CDS VizieR `V/84` (Strasbourg-ESO planetary nebulae, Acker et al. 1992) | Public domain |
+| **OCl** | 1655 | CDS VizieR `B/ocl` (open clusters, Dias et al. 2002-2015) | Public domain |
 | **HR / Star / WR** | ~9400 | Bright Star Catalogue, IAU star names, Galactic Wolf-Rayet list | Public domain |
 | **Notable** | ~150 | Hand-curated famous objects | Public domain |
 

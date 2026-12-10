@@ -919,7 +919,7 @@ MORE_REMNANTS = [
     o("G11.2", "G11.2-0.3", "Remnant of the supernova of AD 386", "Supernova Remnant",
       hms(18, 11, 29.0), dms(-1, 19, 25, 30), None, 4.0, "Sgr", ["SN 386", "G011.2-00.3"]),
     o("CTB1", "CTB 1", "Garlic Nebula, old remnant in Cassiopeia (Abell 85)", "Supernova Remnant",
-      hms(23, 59, 13.0), dms(1, 62, 26, 12), None, 35.0, "Cas", ["Abell 85", "Garlic Nebula", "G116.9+00.2"]),
+      hms(23, 59, 13.0), dms(1, 62, 26, 12), None, 35.0, "Cas", ["Abell 85", "Garlic Nebula", "Medulla Nebula", "G116.9+00.2"]),
     o("HB9", "HB 9", "Large faint remnant in Auriga", "Supernova Remnant",
       hms(5, 1, 0.0), dms(1, 46, 40, 0), None, 140.0, "Aur", ["G160.9+02.6"]),
     o("CTA1", "CTA 1", "Remnant with a radio-quiet gamma-ray pulsar", "Supernova Remnant",
@@ -1421,6 +1421,13 @@ NICKNAMES = [
     ("Sh2", "Sh2 170", "Little Rosette Nebula"),
     ("Sh2", "Sh2 119", "Clamshell Nebula"),
     ("Sh2", "Sh2 274", "Medusa Nebula,Abell 21"),
+    ("LDN", "LDN 1622", "Boogeyman Nebula"),
+    ("NGC", "NGC 253", "Silver Dollar Galaxy"),
+    ("NGC", "NGC 7000", "Cygnus Wall"),
+    ("NGC", "NGC 7293", "Eye of God"),
+    ("NGC", "NGC 281", "Pac-Man Nebula"),
+    ("IC", "IC 2944", "Thackeray's Globules"),
+    ("Sh2", "Sh2 261", "Lower's Nebula"),
 ]
 
 

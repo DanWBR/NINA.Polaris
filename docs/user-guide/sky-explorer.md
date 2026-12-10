@@ -127,6 +127,14 @@ R*tree-indexed bundle at `wwwroot/catalogs/dso/dso.db` (~2.6 MB,
 | **Sh2**        | 313     | CDS Vizier `VII/20/catalog` (Sharpless 1959)             | Public domain  |
 | **HCG**        | 100     | CDS Vizier `VII/213/groups` (Hickson 1982/89)            | Public domain  |
 | **AGC**        | 767     | CDS Vizier `VII/110A/table3` (Abell-Corwin-Olowin 1989)  | Public domain  |
+| **B** (Barnard)| 339     | CDS VizieR `VII/220A` (Barnard 1927)                     | Public domain  |
+| **vdB**        | 116     | CDS VizieR `VII/21` (van den Bergh 1966), positions from SIMBAD | Public domain |
+| **Ced**        | 160     | CDS VizieR `VII/231` (Cederblad 1946)                    | Public domain  |
+| **RCW**        | 159     | CDS VizieR `VII/216` (Rodgers, Campbell & Whiteoak 1960) | Public domain  |
+| **Gum**        | 12      | SIMBAD through Sesame (Gum 1955)                         | Public domain  |
+| **CG**         | 38      | SIMBAD through Sesame (cometary globules, Zealey et al. 1983) | Public domain |
+| **PN**         | 981     | CDS VizieR `V/84` (Strasbourg-ESO planetary nebulae, Acker et al. 1992) | Public domain |
+| **OCl**        | 1655    | CDS VizieR `B/ocl` (open clusters, Dias et al. 2002-2015) | Public domain |
 | **HR / Star / WR** | ~9400 | Bright Star Catalogue, IAU star names, Galactic Wolf-Rayet list (`scripts/build-star-catalog.py`) | Public domain |
 | **Notable**    | ~600    | Hand-curated famous objects: quasars and blazars, pulsars and magnetars, black holes and X-ray novae, gravitational lenses, galaxy groups and clusters, Local Group dwarfs, supernova remnants, named nebulae, Palomar and other odd clusters, record stars, exoplanet hosts, historical novae and supernovae, gamma-ray and fast radio bursts, deep fields, sky landmarks (`scripts/build-named-objects.py`) | Public domain |
 
@@ -145,6 +153,17 @@ The same script also stamps popular imaging nicknames onto NGC / IC / Sh2
 rows that the source catalogues list only by number, so "Elephant Trunk"
 finds IC 1396, "Pacman Nebula" finds NGC 281, "Tulip Nebula" finds Sh2 101
 and "Spaghetti Nebula" finds Sh2 240, and the map labels them that way.
+
+The B, vdB, Ced, RCW, Gum, CG, PN and OCl rows come from
+`scripts/build-extra-catalogs.py`. When one of these catalogues names an
+object that is already in the bundle (Ced 55d is M42, RCW 62 is IC 2944,
+Abell 50 is NGC 6742), the designation becomes an alias of that row instead
+of a second object. The search accepts the usual spellings ("Sh2-188",
+"Barnard 72", "Collinder 399", "Melotte 20", "van den Bergh 142"), and a
+name the bundle does not know is looked up online through the CDS Sesame
+service when the host has internet. Because most of these rows carry a size
+but no magnitude, Tonight's Best only considers the ones with a common name,
+such as God's Hand (CG 4).
 
 The AGC entry is magnitude-trimmed at m10 < 17 to keep the brightest
 ~30% of the 2712-cluster catalog - fainter clusters require deep

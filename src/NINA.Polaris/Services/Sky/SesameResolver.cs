@@ -150,9 +150,16 @@ public sealed class SesameResolver {
             "PN" or "PN?" => "Planetary Nebula",
             "HII" => "HII Region",
             "RNe" => "Reflection Nebula",
-            "DNe" or "MoC" => "Dark Nebula",
+            "DNe" or "MoC" or "CGb" or "glb" => "Dark Nebula",
             "SNR" => "Supernova Remnant",
-            "*" or "**" => "Star",
+            "**" => "Double Star",
+            "Y*O" or "Y*" or "TT*" or "Ae*" or "Or*" => "Young Star",
+            "WR*" => "Wolf-Rayet Star",
+            "C*" => "Carbon Star",
+            "WD*" => "White Dwarf",
+            "V*" or "RR*" or "Ce*" or "Mi*" or "EB*" or "LP*" or "Ir*" or "Er*" or "Ro*" or "Pu*"
+                or "SN*" or "No*" or "CV*" or "DN*" or "Be*" or "s*b" => "Variable Star",
+            _ when t.Contains('*') => "Star",
             _ => t
         };
     }

@@ -30,7 +30,7 @@ public class GalaxyDesignationSearchTests {
     [TestCase("mcg -01-01-001", "MCG -01-01-001")]
     [TestCase("ESO 56-115", "ESO 056-115")]
     [TestCase("  Andromeda   Galaxy ", "Andromeda Galaxy")]
-    [TestCase("Sh2-155", "Sh2-155")]
+    [TestCase("Sh2-155", "Sh2 155")]
     public void CanonicalDesignation(string typed, string expected) {
         Assert.That(DesignationQuery.Canonical(typed), Is.EqualTo(expected));
     }
