@@ -2278,6 +2278,8 @@ function ninaApp() {
             enabled: false, kind: 'smb', host: '', port: 0, share: '',
             basePath: '', domain: '', username: '', password: '',
             hasPassword: false, testing: false, testResult: '', testOk: false,
+            // SMB without credentials: the save clears the stored user and password.
+            guest: false,
             // Share of the uplink the push may take. It used to take all of it,
             // and the browser sharing that link was told the connection had
             // dropped, several times per pushed frame.
@@ -35530,6 +35532,8 @@ function ninaApp() {
                 s.recent = Array.isArray(d.recent) ? d.recent : [];
                 s.recentPick = -1;
                 s.password = '';   // never round-tripped; blank = keep stored
+                // A server set up without a user or a password is a guest login.
+                s.guest = s.kind === 'smb' && !!s.host && !s.username && !s.hasPassword;
                 if (s.kind === 'rclone') { try { await this.loadRcloneInfo(); } catch (e) { } }
                 if (d.lastTestResult) { s.testResult = d.lastTestResult; }
                 // PERSIST (#638): the form now reflects the server; saves may fire.
@@ -35554,22 +35558,23 @@ function ninaApp() {
                 return;
             }
             const s = this.storagePush;
+            const guest = s.kind === 'smb' && !!s.guest;
             try {
                 const r = await (await this.apiPut('/api/storage/config', {
                     enabled: s.enabled, kind: s.kind, host: s.host, port: Number(s.port) || 0,
                     share: s.share, basePath: s.basePath, domain: s.domain,
-                    username: s.username,
-                    // null keeps the stored password. The endpoint now treats an
-                    // empty string as "clear it", which is what finally makes a
-                    // password removable, so an untouched field must send null
-                    // and not "".
-                    password: s.password.length > 0 ? s.password : null,
+                    username: guest ? '' : s.username,
+                    // null keeps the stored password and an empty string clears
+                    // it, so an untouched field sends null. Guest access clears
+                    // both, because a stored user would log in as that user.
+                    password: guest ? '' : (s.password.length > 0 ? s.password : null),
                     linkSharePercent: Number(s.linkSharePercent) || 50,
                     remoteName: s.remoteName, bandwidthLimit: s.bandwidthLimit,
                     pushOnSessionEnd: !!s.pushOnSessionEnd
                 })).json();
                 if (r && r.ok) {
-                    if (s.password) s.hasPassword = true;
+                    if (guest) { s.username = ''; s.hasPassword = false; }
+                    else if (s.password) s.hasPassword = true;
                     s.password = '';
                     this.toast('Network storage settings saved', 'ok');
                 } else {

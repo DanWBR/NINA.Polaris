@@ -300,15 +300,20 @@ public sealed class SmbStorageTarget : IStorageTarget {
         if (string.IsNullOrWhiteSpace(cfg.Share)) throw new InvalidOperationException("SMB share is empty.");
 
         var address = ResolveIPv4(cfg.Host);
-        var client = new SMB2Client(ResponseTimeoutMs);
-        bool connected = client.Connect(address, SMBTransportType.DirectTCPTransport);
-        if (!connected) throw new IOException($"Could not connect to {cfg.Host}:{(cfg.Port > 0 ? cfg.Port : 445)}");
-
-        var login = client.Login(cfg.Domain ?? "", cfg.Username, cfg.Password);
-        if (login != NTStatus.STATUS_SUCCESS) {
+        SMB2Client? client = null;
+        var login = NTStatus.STATUS_LOGON_FAILURE;
+        foreach (var (user, password) in LoginAttempts(cfg.Username, cfg.Password)) {
+            // A refused login leaves its session on the connection, so each
+            // attempt gets a connection of its own.
+            client = new SMB2Client(ResponseTimeoutMs);
+            if (!client.Connect(address, SMBTransportType.DirectTCPTransport))
+                throw new IOException($"Could not connect to {cfg.Host}:{(cfg.Port > 0 ? cfg.Port : 445)}");
+            login = client.Login(cfg.Domain ?? "", user, password);
+            if (login == NTStatus.STATUS_SUCCESS) break;
             try { client.Disconnect(); } catch { }
-            throw new UnauthorizedAccessException($"SMB login failed: {login}");
         }
+        if (client == null || login != NTStatus.STATUS_SUCCESS)
+            throw new UnauthorizedAccessException($"SMB login failed: {login}");
 
         var store = client.TreeConnect(cfg.Share, out var ts);
         if (ts != NTStatus.STATUS_SUCCESS || store == null) {
@@ -318,6 +323,17 @@ public sealed class SmbStorageTarget : IStorageTarget {
         RememberAddress(cfg.Host, address, UtcNow());
         return (client, store);
     }
+
+    /// <summary>The logins to try, in order. Without a user name it is a guest
+    /// login: first as "guest" with an empty password, then anonymously. Samba
+    /// treats the two differently. An anonymous session may create a folder in
+    /// a guest share, but it is then refused inside that folder, because the
+    /// session doesn't count as the folder's owner. A password without a user
+    /// name is ignored.</summary>
+    internal static IReadOnlyList<(string User, string Password)> LoginAttempts(string? user, string? password) =>
+        string.IsNullOrWhiteSpace(user)
+            ? new[] { ("guest", ""), ("", "") }
+            : new[] { (user, password ?? "") };
 
     // ---- Name resolution ----
     //

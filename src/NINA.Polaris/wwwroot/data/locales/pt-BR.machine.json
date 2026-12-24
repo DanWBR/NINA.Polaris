@@ -1974,6 +1974,7 @@
   "No objects match the current filter.": true,
   "No OpenCL device on this machine, running on CPU.": true,
   "no path": true,
+  "No password (guest access)": true,
   "No planet detected nearby": true,
   "No plans yet. Tap": true,
   "No power boxes detected for": true,

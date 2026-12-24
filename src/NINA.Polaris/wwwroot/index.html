@@ -16497,10 +16497,15 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <label x-show="storagePush.kind === 'smb'"><span class="lbl">Domain <span class="text-muted">(optional)</span></span>
                             <input class="input input-sm" type="text" x-model="storagePush.domain" placeholder="WORKGROUP">
                         </label>
-                        <label x-show="storagePush.kind !== 'local' && storagePush.kind !== 'rclone'"><span class="lbl">Username</span>
+                        <!-- Saving with this on clears the stored user and password. -->
+                        <label class="chk storage-guest" x-show="storagePush.kind === 'smb'">
+                            <input type="checkbox" x-model="storagePush.guest">
+                            <span>No password (guest access)</span>
+                        </label>
+                        <label x-show="storagePush.kind === 'sftp' || (storagePush.kind === 'smb' && !storagePush.guest)"><span class="lbl">Username</span>
                             <input class="input input-sm" type="text" x-model="storagePush.username" autocomplete="off">
                         </label>
-                        <label x-show="storagePush.kind !== 'local' && storagePush.kind !== 'rclone'"><span class="lbl">Password</span>
+                        <label x-show="storagePush.kind === 'sftp' || (storagePush.kind === 'smb' && !storagePush.guest)"><span class="lbl">Password</span>
                             <input class="input input-sm" type="password" x-model="storagePush.password"
                                    autocomplete="new-password"
                                    :placeholder="storagePush.hasPassword ? '•••••• (unchanged)' : ''">
@@ -24066,9 +24071,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                             <input class="bs-cinput" type="text" x-model="storagePush.share" placeholder="astro"></label>
                         <label class="bs-cfield" x-show="storagePush.kind!=='smb'"><span class="bs-cflbl" x-text="storagePush.kind==='local' ? 'Destination path' : 'Remote path'"></span>
                             <input class="bs-cinput" type="text" x-model="storagePush.basePath" placeholder="/mnt/nas/astro"></label>
-                        <label class="bs-cfield" x-show="storagePush.kind!=='local'"><span class="bs-cflbl">Username</span>
+                        <label class="bs-ccheck" x-show="storagePush.kind==='smb'"><input type="checkbox" x-model="storagePush.guest"><span>No password (guest access)</span></label>
+                        <label class="bs-cfield" x-show="storagePush.kind!=='local' && !(storagePush.kind==='smb' && storagePush.guest)"><span class="bs-cflbl">Username</span>
                             <input class="bs-cinput" type="text" autocomplete="off" x-model="storagePush.username"></label>
-                        <label class="bs-cfield" x-show="storagePush.kind!=='local'"><span class="bs-cflbl">Password</span>
+                        <label class="bs-cfield" x-show="storagePush.kind!=='local' && !(storagePush.kind==='smb' && storagePush.guest)"><span class="bs-cflbl">Password</span>
                             <input class="bs-cinput" type="password" autocomplete="new-password" x-model="storagePush.password" :placeholder="storagePush.hasPassword ? '•••••• (unchanged)' : ''"></label>
                         <div class="bs-cbtns">
                             <button class="bs-cbtn primary" @click="saveStorageConfig()">Save</button>

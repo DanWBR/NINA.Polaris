@@ -2683,6 +2683,7 @@
   "No other disk found in this machine.": true,
   "No package for the host architecture": true,
   "no path": true,
+  "No password (guest access)": true,
   "No planet detected nearby": true,
   "No plans yet. Tap": true,
   "No power boxes detected for": true,

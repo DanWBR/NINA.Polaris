@@ -3116,6 +3116,7 @@
   "No other disk to set up. Plug one in and check again; a disk that already holds other data is not offered, so nothing on it can be erased from here.": "Другого диска для настройки нет. Подключите диск и проверьте снова; диск, на котором уже есть данные, не предлагается, чтобы ничего на нём нельзя было стереть отсюда.",
   "No package for the host architecture": "Нет пакета для архитектуры хоста",
   "no path": "нет пути",
+  "No password (guest access)": "Без пароля (гостевой доступ)",
   "No planet detected nearby": "Планета поблизости не обнаружена",
   "No plans yet. Tap": "Планов пока нет. Нажмите",
   "No power boxes detected for": "Блоки питания не обнаружены для",
