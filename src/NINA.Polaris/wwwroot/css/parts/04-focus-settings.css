@@ -1201,6 +1201,13 @@
 }
 .storage-form label > .lbl { font-size: 12px; white-space: nowrap; }
 .storage-form label > .input { width: 100%; }
+/* A checkbox keeps its caption beside it, on a line of its own. */
+.storage-form label.storage-guest {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    grid-column: 1 / -1;
+}
 
 /* Live broadcast card: same stacked shape as the storage form above, for the
    same reason. A label beside its control puts every control at a different
