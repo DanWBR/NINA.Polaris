@@ -1266,6 +1266,12 @@ label:has(> input[type="radio"]:not(.checkbox-native):disabled) {
    than the global select floor. The cap is the global one. */
 .storage-actions select.input-sm { min-width: 260px; }
 .storage-move { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+/* In the Settings card the rows start at the left, and the margins that
+   Settings gives to buttons and labels don't push them off the centre line. */
+#capture-disk-card .storage-actions { justify-content: flex-start; }
+#capture-disk-card > .storage-actions { margin-top: 10px; }
+#capture-disk-card .storage-actions .btn { margin-top: 0; }
+#capture-disk-card .storage-actions .storage-move { margin-bottom: 0; }
 .asterion-box {
     max-width: 600px;
     margin-top: 10px;

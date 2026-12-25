@@ -16724,6 +16724,25 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         Disk setup is available when Polaris runs on Linux.
                     </p>
                     <p class="storage-err" x-show="storage.error" x-text="storage.error"></p>
+                    <!-- Any USB drive mounted now, including one plugged in
+                         before the host started (the hot-plug prompt only
+                         offers drives that appear while Polaris runs). -->
+                    <div class="storage-actions" id="usb-drives-row">
+                        <button class="btn btn-sm" type="button" :disabled="usbDrives.busy"
+                                @click="usbDrivesLoad()">Find USB drives</button>
+                        <select class="input-sm" style="flex:1 1 220px;min-width:0"
+                                x-show="usbDrives.list.length" x-model="usbDrives.pick">
+                            <template x-for="d in usbDrives.list" :key="d.path">
+                                <option :value="d.path" x-text="usbDriveLabel(d)"></option>
+                            </template>
+                        </select>
+                        <button class="btn btn-sm btn-primary" type="button" x-show="usbDrives.list.length"
+                                :disabled="!usbDrives.pick || usbDrives.busy"
+                                @click="usbDriveUse(usbDrives.pick)">Save here</button>
+                        <span class="hint" style="margin:0" x-show="usbDrives.loaded && !usbDrives.list.length">
+                            No USB drive found. Plug one in and try again.
+                        </span>
+                    </div>
                 </div>
 
                 <!-- Auto-push captured images to network storage (SMB / SFTP /
@@ -18986,26 +19005,6 @@ Windows  winget install Rclone.Rclone</code></pre>
                            style="color:var(--accent);text-decoration:underline">Studio tab</a>:
                         navigate to the folder, then click <em>Set as Studio root</em>.
                     </p>
-                    <!-- Any USB drive mounted now, including one plugged in
-                         before the host started (the hot-plug prompt only
-                         offers drives that appear while Polaris runs). -->
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
-                        <button class="btn btn-sm" type="button" :disabled="usbDrives.busy"
-                                @click="usbDrivesLoad()">Find USB drives</button>
-                        <select class="input-sm" style="flex:1 1 220px;min-width:0"
-                                x-show="usbDrives.list.length" x-model="usbDrives.pick">
-                            <template x-for="d in usbDrives.list" :key="d.path">
-                                <option :value="d.path" x-text="usbDriveLabel(d)"></option>
-                            </template>
-                        </select>
-                        <button class="btn btn-sm btn-primary" type="button" x-show="usbDrives.list.length"
-                                :disabled="!usbDrives.pick || usbDrives.busy"
-                                @click="usbDriveUse(usbDrives.pick)">Save here</button>
-                        <span class="hint" style="margin:0" x-show="usbDrives.loaded && !usbDrives.list.length">
-                            No USB drive found. Plug one in and try again.
-                        </span>
-                    </div>
-
                     <!-- Folder layout. The night belongs in the path either
                          way: what changes is whether a target's whole history
                          is one folder, or a night is. Calibration is not in

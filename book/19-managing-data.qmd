@@ -360,7 +360,7 @@ NTFS, or a Linux format such as ext4.
   asks whether to use it as the capture home. Answer yes and every
   later capture is saved on the drive.
 - **Plugged in before the host started:** Polaris does not ask about
-  a drive that was already there. Open **Settings → Image Output**,
+  a drive that was already there. Open **Settings → Capture disk**,
   press **Find USB drives**, pick the drive (its free space is shown
   next to the name) and press **Save here**.
 - **Unplugged while it holds the capture home:** Polaris offers to go
