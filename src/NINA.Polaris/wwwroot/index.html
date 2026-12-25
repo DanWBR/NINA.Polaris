@@ -1509,7 +1509,7 @@
                             </div>
                             <select class="input" x-model.number="liveStackBinning"
                                     @change="saveLiveStackBinning()">
-                                <option :value="0">Auto<template x-if="liveStackAutoBin">
+                                <option value="0">Auto<template x-if="liveStackAutoBin">
                                     <span></span></template></option>
                                 <template x-for="o in (liveStackBinOptions || [])" :key="o.bin">
                                     <option :value="o.bin" :disabled="!o.fits"
@@ -3495,7 +3495,7 @@
                             <select class="input-sm" x-model.number="afParams.binning"
                                     :disabled="autoFocus.state === 'running'">
                                 <template x-for="b in binPresets()" :key="b">
-                                    <option :value="Number(b)" x-text="b + 'x' + b"></option>
+                                    <option :value="Number(b)" :selected="Number(b) === afParams.binning" x-text="b + 'x' + b"></option>
                                 </template>
                             </select>
                         </label>
@@ -3576,11 +3576,11 @@
                         <label title="Central crop used for AF frames. 1 = full frame; 0.5 analyses the central half (faster on big sensors, avoids corner aberrations skewing HFR). Cameras with ROI support read out only the crop.">Crop
                             <select class="input-sm" x-model.number="afParams.innerCropRatio"
                                     :disabled="autoFocus.state === 'running'">
-                                <option :value="1">Full frame</option>
-                                <option :value="0.8">80%</option>
-                                <option :value="0.6">60%</option>
-                                <option :value="0.5">50%</option>
-                                <option :value="0.3">30%</option>
+                                <option value="1">Full frame</option>
+                                <option value="0.8">80%</option>
+                                <option value="0.6">60%</option>
+                                <option value="0.5">50%</option>
+                                <option value="0.3">30%</option>
                             </select>
                         </label>
                         <!-- Second pass. The sweep has to reach far enough out
@@ -4263,7 +4263,7 @@
                                         @change="setAuxIso(auxIso)"
                                         :disabled="preview.busy">
                                     <template x-for="v in [100,200,400,800,1600,3200,6400,12800,25600]" :key="'aiso'+v">
-                                        <option :value="v" x-text="v"></option>
+                                        <option :value="v" :selected="v === auxIso" x-text="v"></option>
                                     </template>
                                 </select>
                             </td>
@@ -5162,8 +5162,8 @@
                                         :title="video.bitDepth === 8
                                             ? 'Half the file and half the write rate. What planetary capture normally uses.'
                                             : 'Every bit the camera sends. Twice the file; worth it for a faint target.'">
-                                    <option :value="8">8-bit (half size)</option>
-                                    <option :value="16">16-bit (full)</option>
+                                    <option value="8">8-bit (half size)</option>
+                                    <option value="16">16-bit (full)</option>
                                 </select>
                             </label>
                             <!-- SERSCALE-3: how the samples sit in the SER.
@@ -7056,9 +7056,9 @@
                         Bin
                         <select class="input-sm select-compact" style="width:5.5em" x-model.number="guideBin"
                                 @change="setGuideBin(guideBin)">
-                            <option :value="1">1x1</option>
-                            <option :value="2">2x2</option>
-                            <option :value="4">4x4</option>
+                            <option value="1">1x1</option>
+                            <option value="2">2x2</option>
+                            <option value="4">4x4</option>
                         </select>
                         <span class="text-muted" x-show="guideFrameMB() >= 4"
                               x-text="'~' + guideFrameMB() + ' MB/frame'"></span>
@@ -9770,9 +9770,9 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                     <select class="equip-select equip-input-sm" x-model.number="rotatorMaxAngle"
                                             @change="equipRotatorTarget = Math.min(equipRotatorTarget, rotatorMaxAngle); saveCurrentSelectionsToRig()"
                                             title="Safety limit for absolute rotator moves on this rig">
-                                        <option :value="90">0–90°</option>
-                                        <option :value="180">0–180°</option>
-                                        <option :value="360">0–360°</option>
+                                        <option value="90">0–90°</option>
+                                        <option value="180">0–180°</option>
+                                        <option value="360">0–360°</option>
                                     </select>
                                 </div>
                                 <div class="equip-inline-controls">
@@ -14980,9 +14980,9 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                 </select>
                                 <label x-text="$t('Drizzle')"></label>
                                 <select x-model.number="preprocess.drizzleScale" class="input-sm">
-                                    <option :value="1" x-text="$t('Off')"></option>
-                                    <option :value="2">2x</option>
-                                    <option :value="3">3x</option>
+                                    <option value="1" x-text="$t('Off')"></option>
+                                    <option value="2">2x</option>
+                                    <option value="3">3x</option>
                                 </select>
                             </div>
                             <div class="stack-proc-row">
@@ -15210,13 +15210,13 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                             <label>Seeing
                                                 <select class="input-sm" x-model.number="sessions.note.seeing">
                                                     <option :value="null">-</option>
-                                                    <option :value="1">1 poor</option><option :value="2">2</option><option :value="3">3 average</option><option :value="4">4</option><option :value="5">5 excellent</option>
+                                                    <option value="1">1 poor</option><option value="2">2</option><option value="3">3 average</option><option value="4">4</option><option value="5">5 excellent</option>
                                                 </select>
                                             </label>
                                             <label>Transparency
                                                 <select class="input-sm" x-model.number="sessions.note.transparency">
                                                     <option :value="null">-</option>
-                                                    <option :value="1">1 poor</option><option :value="2">2</option><option :value="3">3 average</option><option :value="4">4</option><option :value="5">5 excellent</option>
+                                                    <option value="1">1 poor</option><option value="2">2</option><option value="3">3 average</option><option value="4">4</option><option value="5">5 excellent</option>
                                                 </select>
                                             </label>
                                             <label class="sessions-notes-text">Notes
@@ -16754,7 +16754,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <label x-show="(storagePush.recent || []).length"><span class="lbl">Recent</span>
                             <span class="storage-pick">
                                 <select class="input input-sm" x-model.number="storagePush.recentPick">
-                                    <option :value="-1">Pick a server used before</option>
+                                    <option value="-1">Pick a server used before</option>
                                     <template x-for="r in (storagePush.recent || [])" :key="r.index">
                                         <option :value="r.index" x-text="storageRecentLabel(r)"></option>
                                     </template>
@@ -16859,10 +16859,10 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                title="How much of the network link the background upload may use. The browser is on the same link on a wireless rig, so an upload at full speed makes the live view stall and the connection warning appear. 100% removes the pacing, which is right when the storage has its own wired path.">
                             <span class="lbl">Link share <span class="text-muted">(100% = no pacing)</span></span>
                             <select class="input input-sm" x-model.number="storagePush.linkSharePercent">
-                                <option :value="25">25% (slow link, keep the view smooth)</option>
-                                <option :value="50">50% (default)</option>
-                                <option :value="75">75%</option>
-                                <option :value="100">100% (wired storage)</option>
+                                <option value="25">25% (slow link, keep the view smooth)</option>
+                                <option value="50">50% (default)</option>
+                                <option value="75">75%</option>
+                                <option value="100">100% (wired storage)</option>
                             </select>
                         </label>
                     </div>
@@ -22403,8 +22403,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 </label>
                 <label>Scale
                     <select class="input-sm" x-model.number="graxpert.modalUpscaleScale">
-                        <option :value="2">2×</option>
-                        <option :value="4">4×</option>
+                        <option value="2">2×</option>
+                        <option value="4">4×</option>
                     </select>
                 </label>
                 <label class="seq-dither-checkbox" style="align-self:end"
@@ -22672,8 +22672,8 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 <span style="flex:0 0 150px">Passes</span>
                 <select class="input-sm" x-model.number="starRemoval.options.passes"
                         style="flex:1 1 auto; min-width:0">
-                    <option :value="1">1: fast</option>
-                    <option :value="2">2: cleans bright-star halos (~2× slower)</option>
+                    <option value="1">1: fast</option>
+                    <option value="2">2: cleans bright-star halos (~2× slower)</option>
                 </select>
             </label>
 
@@ -24372,7 +24372,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                         <label class="bs-cfield" x-show="(storagePush.recent || []).length"><span class="bs-cflbl">Recent</span>
                             <select class="bs-cinput" x-model.number="storagePush.recentPick"
                                     @change="storageUseRecent(storagePush.recentPick)">
-                                <option :value="-1">Pick a server used before</option>
+                                <option value="-1">Pick a server used before</option>
                                 <template x-for="r in (storagePush.recent || [])" :key="r.index">
                                     <option :value="r.index" x-text="storageRecentLabel(r)"></option>
                                 </template>
