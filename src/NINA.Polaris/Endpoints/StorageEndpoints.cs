@@ -72,6 +72,35 @@ public static class StorageEndpoints {
             return Results.Ok(new { ok = true });
         });
 
+        // The SMB servers on this host's networks, to pick one instead of
+        // typing its address. It takes a few seconds and only runs on request.
+        group.MapGet("/smb/servers", async (CancellationToken ct) => {
+            var found = await SmbDiscovery.FindAsync(ct);
+            return Results.Ok(new { servers = found.Select(f => new { address = f.Address, name = f.Name }) });
+        });
+
+        // The shares of the server in the form, which may not be saved yet.
+        group.MapPost("/smb/shares", async (SmbSharesRequest req, ProfileService profiles, CancellationToken ct) => {
+            var host = (req?.Host ?? "").Trim();
+            if (host.Length == 0) return Results.BadRequest(new { error = "Fill in the host first." });
+            var p = profiles.Active;
+            var user = req!.Guest ? "" : (req.Username ?? "").Trim();
+            string password = "";
+            if (user.Length > 0) {
+                if (req.Password != null) password = req.Password;
+                else if (UsesStoredPassword(p, host, user)) password = p.StoragePassword ?? "";
+                else return Results.Ok(new { ok = false,
+                    message = "Type the password. The stored one belongs to another server or user." });
+            }
+            var cfg = new StorageConfig("smb", host, 0, "", "", (req.Domain ?? "").Trim(), user, password);
+            try {
+                var shares = await Task.Run(() => SmbStorageTarget.ListShares(cfg)).WaitAsync(ct);
+                return Results.Ok(new { ok = true, shares });
+            } catch (Exception ex) when (ex is not OperationCanceledException) {
+                return Results.Ok(new { ok = false, message = ex.Message });
+            }
+        });
+
         group.MapPut("/config", (StorageConfigRequest req, ProfileService profiles) => {
             if (req == null) return Results.BadRequest(new { error = "missing body" });
             var p = profiles.Active;
@@ -346,6 +375,15 @@ public static class StorageEndpoints {
         });
     }
 
+    /// <summary>The stored password only goes to the server and the user it was
+    /// saved for. Without a stored password there isn't anything to protect, and
+    /// the login goes out with an empty one.</summary>
+    internal static bool UsesStoredPassword(UserProfile p, string host, string user) =>
+        string.IsNullOrEmpty(p.StoragePassword)
+        || (p.StorageKind == "smb"
+            && string.Equals(p.StorageHost, host, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(p.StorageUsername, user, StringComparison.OrdinalIgnoreCase));
+
     private static string NormalizeKind(string? kind) =>
         (kind ?? "smb").Trim().ToLowerInvariant() switch {
             "sftp"   => "sftp",
@@ -360,6 +398,7 @@ public static class StorageEndpoints {
         int LinkSharePercent = 0, string? RemoteName = null, string? BandwidthLimit = null,
         bool PushOnSessionEnd = false);
 
+    public record SmbSharesRequest(string? Host, string? Domain, string? Username, string? Password, bool Guest = false);
     public record PushFolderRequest(string Path);
     public record RecentRequest(int Index);
     public record RcloneRemoteRequest(string? Name, string? Type,

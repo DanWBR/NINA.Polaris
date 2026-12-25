@@ -2305,7 +2305,11 @@ function ninaApp() {
             rcloneChecked: false, rclonePartialUploads: true,
             // The server's own name, learned when it was given by IP, and the
             // servers that worked before (kept on the host, passwords too).
-            serverName: '', recent: [], recentPick: -1
+            serverName: '', recent: [], recentPick: -1,
+            // SMB servers found on the network, and the shares of the one in
+            // the form. The notes say what a search that came back empty means.
+            finding: false, servers: [], serverPick: '', findNote: '',
+            listingShares: false, shares: [], sharePick: '', shareNote: ''
         },
         // Setting up a remote. Separate from the form above because it is a
         // one-off flow whose fields mean nothing once the remote exists.
@@ -35886,6 +35890,67 @@ function ninaApp() {
                 s.testing = false;
             }
         },
+        /// Search the host's networks for SMB servers. A second press stops it.
+        async storageFindServers() {
+            const s = this.storagePush;
+            if (s.finding) { this._storageFindAbort?.abort(); return; }
+            const abort = this._storageFindAbort = new AbortController();
+            s.finding = true; s.findNote = ''; s.servers = []; s.serverPick = '';
+            try {
+                const d = await this.apiGet('/api/storage/smb/servers', { signal: abort.signal, timeout: 30000 });
+                s.servers = Array.isArray(d.servers) ? d.servers : [];
+                if (!s.servers.length)
+                    s.findNote = this.$t("Polaris didn't find any SMB server on this network. You can still type the host.");
+            } catch (e) {
+                if (!abort.signal.aborted) this.toastFail('Could not search the network', e);
+            } finally {
+                s.finding = false;
+            }
+        },
+        storageServerLabel(v) {
+            return v.name ? v.name + ' (' + v.address + ')' : v.address;
+        },
+        storagePickServer() {
+            const s = this.storagePush;
+            if (!s.serverPick) return;
+            s.host = s.serverPick;
+            this.storageHostChanged(true);
+        },
+        // The shares and the learned name belong to the host they came from.
+        storageHostChanged(picked = false) {
+            const s = this.storagePush;
+            if (!picked) s.serverPick = '';
+            s.shares = []; s.sharePick = ''; s.shareNote = ''; s.serverName = '';
+        },
+
+        async storageListShares() {
+            const s = this.storagePush;
+            if (s.listingShares) return;
+            const host = s.host;
+            s.listingShares = true; s.shareNote = ''; s.shares = []; s.sharePick = '';
+            try {
+                const d = await this.apiPostJson('/api/storage/smb/shares', {
+                    host, domain: s.domain, username: s.username, guest: !!s.guest,
+                    password: s.password.length > 0 ? s.password : null
+                }, { timeout: 60000 });
+                if (s.host !== host) return;   // the operator moved on to another server
+                if (!d.ok) s.shareNote = d.message || this.$t('Could not list the shares');
+                else {
+                    s.shares = d.shares || [];
+                    if (!s.shares.length)
+                        s.shareNote = this.$t("This server doesn't show any share to this user. You can still type the name.");
+                }
+            } catch (e) {
+                this.toastFail('Could not list the shares', e);
+            } finally {
+                s.listingShares = false;
+            }
+        },
+        storagePickShare() {
+            const s = this.storagePush;
+            if (s.sharePick) s.share = s.sharePick;
+        },
+
         storageRecentLabel(r) {
             if (!r) return '';
             const where = r.kind === 'smb'
