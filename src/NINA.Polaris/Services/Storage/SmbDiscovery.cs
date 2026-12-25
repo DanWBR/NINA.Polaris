@@ -37,7 +37,7 @@ public sealed record SmbServerFound(string Address, string Name);
 /// </summary>
 public static class SmbDiscovery {
     internal const string ServiceType = "_smb._tcp.local";
-    private const int SmbPort = 445;
+    private const int SmbPort = SmbStorageTarget.DefaultPort;
     private static readonly IPEndPoint MdnsGroup = new(IPAddress.Parse("224.0.0.251"), 5353);
 
     /// <summary>How long mDNS answers are collected. The question is repeated
@@ -198,8 +198,8 @@ public static class SmbDiscovery {
 
     /// <summary>The name of the server out of its answer: the machine name in
     /// the SRV record, else the name of the service. Null when the packet isn't
-    /// an SMB answer, or when the server uses a port other than 445, which is
-    /// the only one Polaris connects to.</summary>
+    /// an SMB answer, or when the server uses a port other than 445, because the
+    /// list only holds servers on the default port.</summary>
     internal static string? ServerName(byte[] packet) {
         try {
             var m = new Message();

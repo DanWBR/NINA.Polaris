@@ -332,14 +332,15 @@ public sealed class SmbStorageTarget : IStorageTarget {
         if (string.IsNullOrWhiteSpace(cfg.Host)) throw new InvalidOperationException("SMB host is empty.");
 
         var address = ResolveIPv4(cfg.Host);
-        SMB2Client? client = null;
+        var port = PortToUse(cfg.Port);
+        PortClient? client = null;
         var login = NTStatus.STATUS_LOGON_FAILURE;
         foreach (var (user, password) in LoginAttempts(cfg.Username, cfg.Password)) {
             // A refused login leaves its session on the connection, so each
             // attempt gets a connection of its own.
-            client = new SMB2Client(ResponseTimeoutMs);
-            if (!client.Connect(address, SMBTransportType.DirectTCPTransport))
-                throw new IOException($"Could not connect to {cfg.Host}:{(cfg.Port > 0 ? cfg.Port : 445)}");
+            client = new PortClient();
+            if (!client.ConnectTo(address, port))
+                throw new IOException($"Could not connect to {cfg.Host}:{port}");
             login = client.Login(cfg.Domain ?? "", user, password);
             if (login == NTStatus.STATUS_SUCCESS) break;
             try { client.Disconnect(); } catch { }
@@ -349,6 +350,20 @@ public sealed class SmbStorageTarget : IStorageTarget {
 
         RememberAddress(cfg.Host, address, UtcNow());
         return client;
+    }
+
+    internal const int DefaultPort = 445;
+
+    /// <summary>The port to connect to. Zero means the default. So do 22 and
+    /// 139: a profile that used SFTP before can still hold its port 22, and 139
+    /// belongs to the old NetBIOS transport, which Polaris doesn't use.</summary>
+    internal static int PortToUse(int port) => port is <= 0 or > 65535 or 22 or 139 ? DefaultPort : port;
+
+    /// <summary>SMBLibrary only offers the connection to another port to its
+    /// subclasses.</summary>
+    private sealed class PortClient() : SMB2Client(ResponseTimeoutMs) {
+        public bool ConnectTo(IPAddress address, int port) =>
+            Connect(address, SMBTransportType.DirectTCPTransport, port);
     }
 
     /// <summary>The logins to try, in order. Without a user name it is a guest
