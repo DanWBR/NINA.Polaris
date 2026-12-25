@@ -16465,8 +16465,8 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <!-- Servers that worked before; picking one copies it on
                              the host, password included. -->
                         <label x-show="(storagePush.recent || []).length"><span class="lbl">Recent</span>
-                            <span style="display:flex; flex-wrap:wrap; gap:6px; align-items:center">
-                                <select class="input input-sm" style="flex:1 1 140px; min-width:0" x-model.number="storagePush.recentPick">
+                            <span class="storage-pick">
+                                <select class="input input-sm" x-model.number="storagePush.recentPick">
                                     <option :value="-1">Pick a server used before</option>
                                     <template x-for="r in (storagePush.recent || [])" :key="r.index">
                                         <option :value="r.index" x-text="storageRecentLabel(r)"></option>
@@ -16478,15 +16478,40 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                         @click="storageForgetRecent(storagePush.recentPick)">Forget</button>
                             </span>
                         </label>
-                        <label x-show="storagePush.kind !== 'local' && storagePush.kind !== 'rclone'"><span class="lbl">Host</span>
-                            <input class="input input-sm" type="text" x-model="storagePush.host" placeholder="nas.local or 192.168.0.50">
+                        <label :class="{ 'storage-wide': storagePush.kind === 'smb' }" x-show="storagePush.kind !== 'local' && storagePush.kind !== 'rclone'"><span class="lbl">Host</span>
+                            <span class="storage-pick">
+                                <input class="input input-sm" type="text" x-model="storagePush.host" @input="storageHostChanged()" placeholder="nas.local or 192.168.0.50">
+                                <button class="btn btn-sm" type="button" x-show="storagePush.kind === 'smb'"
+                                        @click="storageFindServers()" x-text="storagePush.finding ? $t('Stop searching') : $t('Find servers')"></button>
+                                <select class="input input-sm" x-show="storagePush.kind === 'smb' && storagePush.servers.length" x-cloak
+                                        x-model="storagePush.serverPick" @change="storagePickServer()">
+                                    <option value="">Pick a server</option>
+                                    <template x-for="v in storagePush.servers" :key="v.address">
+                                        <option :value="v.address" x-text="storageServerLabel(v)"></option>
+                                    </template>
+                                </select>
+                            </span>
+                            <span class="hint" x-show="storagePush.kind === 'smb' && storagePush.finding" x-cloak>Searching the network for SMB servers...</span>
+                            <span class="hint" x-show="storagePush.kind === 'smb' && storagePush.findNote" x-cloak x-text="storagePush.findNote"></span>
                         </label>
                         <p class="hint" x-show="storagePush.kind === 'smb' && storagePush.serverName" style="margin:0 0 6px">
                             <span>This server calls itself</span> <strong x-text="storagePush.serverName"></strong>.
                             <span>If its address changes, Polaris finds it again by that name.</span>
                         </p>
-                        <label x-show="storagePush.kind === 'smb'"><span class="lbl">Share</span>
-                            <input class="input input-sm" type="text" x-model="storagePush.share" placeholder="astro">
+                        <label class="storage-wide" x-show="storagePush.kind === 'smb'"><span class="lbl">Share</span>
+                            <span class="storage-pick">
+                                <input class="input input-sm" type="text" x-model="storagePush.share" @input="storagePush.sharePick = ''" placeholder="astro">
+                                <button class="btn btn-sm" type="button" :disabled="!storagePush.host || storagePush.listingShares"
+                                        @click="storageListShares()" x-text="storagePush.listingShares ? $t('Listing...') : $t('List shares')"></button>
+                                <select class="input input-sm" x-show="storagePush.shares.length" x-cloak
+                                        x-model="storagePush.sharePick" @change="storagePickShare()">
+                                    <option value="">Pick a share</option>
+                                    <template x-for="n in storagePush.shares" :key="n">
+                                        <option :value="n" x-text="n"></option>
+                                    </template>
+                                </select>
+                            </span>
+                            <span class="hint" x-show="storagePush.shareNote" x-cloak x-text="storagePush.shareNote"></span>
                         </label>
                         <label x-show="storagePush.kind === 'sftp'"><span class="lbl">Remote base path</span>
                             <input class="input input-sm" type="text" x-model="storagePush.basePath" placeholder="/home/user/captures">
@@ -24066,9 +24091,34 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                                 </template>
                             </select></label>
                         <label class="bs-cfield" x-show="storagePush.kind!=='local'"><span class="bs-cflbl">Host</span>
-                            <input class="bs-cinput" type="text" x-model="storagePush.host" placeholder="nas.local or 192.168.0.50"></label>
+                            <span class="bs-cinrow">
+                                <input class="bs-cinput" type="text" x-model="storagePush.host" @input="storageHostChanged()" placeholder="nas.local or 192.168.0.50">
+                                <button class="bs-cbtn" type="button" x-show="storagePush.kind==='smb'"
+                                        @click="storageFindServers()" x-text="storagePush.finding ? $t('Stop searching') : $t('Find servers')"></button>
+                            </span>
+                            <select class="bs-cinput" x-show="storagePush.kind==='smb' && storagePush.servers.length" x-cloak
+                                    x-model="storagePush.serverPick" @change="storagePickServer()">
+                                <option value="">Pick a server</option>
+                                <template x-for="v in storagePush.servers" :key="v.address">
+                                    <option :value="v.address" x-text="storageServerLabel(v)"></option>
+                                </template>
+                            </select>
+                            <span class="bs-cnote" x-show="storagePush.kind==='smb' && storagePush.finding" x-cloak>Searching the network for SMB servers...</span>
+                            <span class="bs-cnote" x-show="storagePush.kind==='smb' && storagePush.findNote" x-cloak x-text="storagePush.findNote"></span></label>
                         <label class="bs-cfield" x-show="storagePush.kind==='smb'"><span class="bs-cflbl">Share</span>
-                            <input class="bs-cinput" type="text" x-model="storagePush.share" placeholder="astro"></label>
+                            <span class="bs-cinrow">
+                                <input class="bs-cinput" type="text" x-model="storagePush.share" @input="storagePush.sharePick = ''" placeholder="astro">
+                                <button class="bs-cbtn" type="button" :disabled="!storagePush.host || storagePush.listingShares"
+                                        @click="storageListShares()" x-text="storagePush.listingShares ? $t('Listing...') : $t('List shares')"></button>
+                            </span>
+                            <select class="bs-cinput" x-show="storagePush.shares.length" x-cloak
+                                    x-model="storagePush.sharePick" @change="storagePickShare()">
+                                <option value="">Pick a share</option>
+                                <template x-for="n in storagePush.shares" :key="n">
+                                    <option :value="n" x-text="n"></option>
+                                </template>
+                            </select>
+                            <span class="bs-cnote" x-show="storagePush.shareNote" x-cloak x-text="storagePush.shareNote"></span></label>
                         <label class="bs-cfield" x-show="storagePush.kind!=='smb'"><span class="bs-cflbl" x-text="storagePush.kind==='local' ? 'Destination path' : 'Remote path'"></span>
                             <input class="bs-cinput" type="text" x-model="storagePush.basePath" placeholder="/mnt/nas/astro"></label>
                         <label class="bs-ccheck" x-show="storagePush.kind==='smb'"><input type="checkbox" x-model="storagePush.guest"><span>No password (guest access)</span></label>

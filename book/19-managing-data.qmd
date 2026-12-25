@@ -229,6 +229,16 @@ to a cloud account, rebuilding the same folder tree at the far end.
 never a move; nothing is deleted at either end. A failed upload can
 cost you time, never data.
 
+For an SMB share (the kind that Windows, Samba and most NAS boxes
+offer), you don't need to know the address. Press **Find servers**
+beside the host field, wait a few seconds and pick the server from the
+list. Then fill in the user name and password, or tick **No password
+(guest access)**, press **List shares** and pick the shared folder. The
+search covers the network the host is on, up to 254 addresses. If a
+server doesn't tell its name, the list shows only its address. Some
+servers don't show their shares to guests, and in that case you can
+still type the name.
+
 The queue runs in the background with two lanes, one for images and
 one for the much heavier video and SER files, so a 4 GB planetary
 capture does not park the night's lights behind it. A frame is

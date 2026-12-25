@@ -1201,6 +1201,12 @@
 }
 .storage-form label > .lbl { font-size: 12px; white-space: nowrap; }
 .storage-form label > .input { width: 100%; }
+/* A field with the button that helps to fill it and the list the button
+   brings. It takes the whole line, and wraps on a narrow screen. */
+.storage-form label.storage-wide { grid-column: 1 / -1; }
+.storage-form .storage-pick { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.storage-form .storage-pick > .input { flex: 1 1 140px; min-width: 0; }
+.storage-form .storage-pick > .btn { margin-top: 0; }
 /* A checkbox keeps its caption beside it, on a line of its own. */
 .storage-form label.storage-guest {
     flex-direction: row;

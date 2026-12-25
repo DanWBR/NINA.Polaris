@@ -295,9 +295,41 @@ public sealed class SmbStorageTarget : IStorageTarget {
     /// with STATUS_IO_TIMEOUT and left the sidecar locked on the server.</summary>
     internal const int ResponseTimeoutMs = 30_000;
 
+    /// <summary>The shares the server offers to this login, without the hidden
+    /// ones (their names end in "$").</summary>
+    public static IReadOnlyList<string> ListShares(StorageConfig cfg) {
+        var client = Login(cfg);
+        try {
+            var names = client.ListShares(out var status);
+            if (status != NTStatus.STATUS_SUCCESS || names == null)
+                throw new IOException($"The server didn't list its shares: {status}");
+            return VisibleShares(names);
+        } finally {
+            try { client.Logoff(); } catch { }
+            try { client.Disconnect(); } catch { }
+        }
+    }
+
+    internal static IReadOnlyList<string> VisibleShares(IEnumerable<string> names) => names
+        .Where(n => !string.IsNullOrWhiteSpace(n) && !n.EndsWith('$'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
     private static (SMB2Client client, ISMBFileStore store) Open(StorageConfig cfg) {
         if (string.IsNullOrWhiteSpace(cfg.Host)) throw new InvalidOperationException("SMB host is empty.");
         if (string.IsNullOrWhiteSpace(cfg.Share)) throw new InvalidOperationException("SMB share is empty.");
+        var client = Login(cfg);
+        var store = client.TreeConnect(cfg.Share, out var ts);
+        if (ts != NTStatus.STATUS_SUCCESS || store == null) {
+            try { client.Logoff(); client.Disconnect(); } catch { }
+            throw new IOException($"SMB share '{cfg.Share}' not accessible: {ts}");
+        }
+        return (client, store);
+    }
+
+    private static SMB2Client Login(StorageConfig cfg) {
+        if (string.IsNullOrWhiteSpace(cfg.Host)) throw new InvalidOperationException("SMB host is empty.");
 
         var address = ResolveIPv4(cfg.Host);
         SMB2Client? client = null;
@@ -315,13 +347,8 @@ public sealed class SmbStorageTarget : IStorageTarget {
         if (client == null || login != NTStatus.STATUS_SUCCESS)
             throw new UnauthorizedAccessException($"SMB login failed: {login}");
 
-        var store = client.TreeConnect(cfg.Share, out var ts);
-        if (ts != NTStatus.STATUS_SUCCESS || store == null) {
-            try { client.Logoff(); client.Disconnect(); } catch { }
-            throw new IOException($"SMB share '{cfg.Share}' not accessible: {ts}");
-        }
         RememberAddress(cfg.Host, address, UtcNow());
-        return (client, store);
+        return client;
     }
 
     /// <summary>The logins to try, in order. Without a user name it is a guest

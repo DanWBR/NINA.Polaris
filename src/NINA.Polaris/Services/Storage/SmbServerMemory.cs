@@ -49,7 +49,8 @@ public static class SmbServerMemory {
     /// already a name (it survives an address change by itself) or nothing
     /// says. Asked of the server over NetBIOS first; Windows 11 often has that
     /// switched off, so then of the router's DNS, which most routers fill in
-    /// for their DHCP clients.</summary>
+    /// for their DHCP clients. Last comes the name the server announced over
+    /// mDNS in a search.</summary>
     public static async Task<string?> LearnNameAsync(string host, CancellationToken ct) {
         if (!IPAddress.TryParse((host ?? "").Trim(), out var ip)) return null;
         var nb = await NetBiosNames.GetNameAsync(ip, TimeSpan.FromSeconds(2), ct);
@@ -57,11 +58,15 @@ public static class SmbServerMemory {
         try {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(3));
-            var entry = await Dns.GetHostEntryAsync(ip.ToString(), cts.Token);
-            return UsableReverseName(entry.HostName);
+            // WaitAsync, because on Linux the lookup itself doesn't stop at the
+            // token: without a DNS server to answer it ran for some 20 s.
+            var entry = await Dns.GetHostEntryAsync(ip.ToString(), cts.Token).WaitAsync(cts.Token);
+            var name = UsableReverseName(entry.HostName);
+            if (name != null) return name;
         } catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) {
-            return null;
+            // The router doesn't know it either.
         }
+        return SmbDiscovery.AnnouncedName(ip.ToString());
     }
 
     /// <summary>A reverse-DNS answer worth keeping as a name: not an address,
@@ -145,7 +150,7 @@ public static class SmbServerMemory {
         try {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeout);
-            var addrs = await Dns.GetHostAddressesAsync(name, cts.Token);
+            var addrs = await Dns.GetHostAddressesAsync(name, cts.Token).WaitAsync(cts.Token);
             return addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
         } catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) {
             return null;
