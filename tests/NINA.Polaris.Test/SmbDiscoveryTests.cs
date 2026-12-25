@@ -120,6 +120,32 @@ public class SmbDiscoveryTests {
     }
 
     [Test]
+    public void WorkLeftBehindThatFailsLater_IsNotReportedAsACrash() {
+        var mine = 0;
+        void Count(object? s, UnobservedTaskExceptionEventArgs e) {
+            if (e.Exception.InnerExceptions.Any(x => x.Message == "left behind")) mine++;
+        }
+        TaskScheduler.UnobservedTaskException += Count;
+        try {
+            LeaveAFailingTask();
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            Assert.That(mine, Is.Zero);
+        } finally {
+            TaskScheduler.UnobservedTaskException -= Count;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LeaveAFailingTask() {
+        var work = new TaskCompletionSource<int>();
+        using var cts = new CancellationTokenSource();
+        var waiting = SmbServerMemory.WaitOrLeaveAsync(work.Task, cts.Token);
+        cts.Cancel();
+        Assert.That(async () => await waiting, Throws.InstanceOf<OperationCanceledException>());
+        work.SetException(new InvalidOperationException("left behind"));
+    }
+
+    [Test]
     public void HiddenSharesAreLeftOut() =>
         Assert.That(SmbStorageTarget.VisibleShares(new[] { "SSD", "print$", "IPC$", "Astro", "astro", "" }),
             Is.EqualTo(new[] { "Astro", "SSD" }));
