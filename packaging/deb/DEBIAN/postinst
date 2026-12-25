@@ -79,6 +79,19 @@ RAMLOG
                 iw dev "$(basename "$netdev")" set power_save off 2>/dev/null || true
             done
         fi
+        # PING: the Wi-Fi watchdog checks a newly joined network by pinging its
+        # gateway as the polaris user, and iputils-ping needs the cap_net_raw
+        # file capability for that. The Orange Pi 5 Pro image (v0.98.276)
+        # shipped /usr/bin/ping without it, so ping failed with "Operation not
+        # permitted". Put the capability back when it is missing. setcap only
+        # writes an extended attribute, so this works in a chroot as well.
+        ping_bin=$(readlink -f /usr/bin/ping 2>/dev/null || true)
+        if [ -n "$ping_bin" ] && [ -x "$ping_bin" ] && command -v setcap >/dev/null 2>&1 \
+           && ! getcap "$ping_bin" 2>/dev/null | grep -q cap_net_raw; then
+            if setcap cap_net_raw+ep "$ping_bin" 2>/dev/null; then
+                echo "polaris: restored cap_net_raw on $ping_bin"
+            fi
+        fi
         # ---- 1. System user ----
         if ! getent passwd $POLARIS_USER >/dev/null; then
             adduser --system --group --home $POLARIS_HOME \

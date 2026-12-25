@@ -1477,16 +1477,54 @@ public class NetworkManagerService : BackgroundService {
                 var addr = ParseFirstIp4(ip.stdout);
                 var gw = ParseGateway(ip.stdout);
                 if (addr != null && gw != null) {
-                    // ping -c 1 -W 2 GW
-                    var p = await RunCommandAsync("ping",
-                        $"-c 1 -W 2 {gw}", ct, timeoutMs: 4000);
-                    if (p.exitCode == 0) return true;
+                    (int exitCode, string stdout, string stderr) p;
+                    try {
+                        p = await RunCommandAsync("ping", $"-c 1 -W 2 {gw}", ct, timeoutMs: 4000);
+                    } catch (Exception ex) when (ex is not OperationCanceledException) {
+                        // ping is not installed: the lease and the gateway are all
+                        // there is to go on.
+                        p = (127, "", ex.Message);
+                    }
+                    var probe = ClassifyGatewayPing(p.exitCode, p.stderr);
+                    if (probe == GatewayProbe.Reachable) return true;
+                    if (probe == GatewayProbe.PingUnavailable) {
+                        // An address and a gateway from DHCP are the lease. If ping
+                        // cannot run as this user, waiting for a reply only undoes a
+                        // working connection 30 s later: on an image whose ping had
+                        // lost cap_net_raw, every return to a saved network was
+                        // reverted to the hotspot, about every 85 s.
+                        _logger.LogWarning(
+                            "NetworkManagerService: ping cannot run here ({Err}); accepting the lease on {Iface} " +
+                            "({Addr}, gateway {Gw}) without checking that the gateway answers.",
+                            p.stderr.Trim(), iface, addr, gw);
+                        return true;
+                    }
                 }
             } catch { }
             try { await Task.Delay(1500, ct); }
             catch (TaskCanceledException) { return false; }
         }
         return false;
+    }
+
+    internal enum GatewayProbe { Reachable, NoReply, PingUnavailable }
+
+    /// <summary>What one <c>ping -c 1 -W 2 &lt;gateway&gt;</c> said. iputils exits
+    /// 0 on a reply, 1 when none came, and 2 on any other error; an exit of 2
+    /// whose message is about the socket or its permission means ping could not
+    /// send at all (no cap_net_raw and unprivileged ICMP turned off), which says
+    /// nothing about the gateway. 127 is "not installed". A timeout of the
+    /// process (-1) counts as no reply.</summary>
+    internal static GatewayProbe ClassifyGatewayPing(int exitCode, string? stderr) {
+        if (exitCode == 0) return GatewayProbe.Reachable;
+        if (exitCode == 127) return GatewayProbe.PingUnavailable;
+        var err = stderr ?? "";
+        if (exitCode == 2
+            && (err.Contains("Operation not permitted", StringComparison.OrdinalIgnoreCase)
+                || err.Contains("cap_net_raw", StringComparison.OrdinalIgnoreCase)
+                || err.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)))
+            return GatewayProbe.PingUnavailable;
+        return GatewayProbe.NoReply;
     }
 
     internal static string? ParseGateway(string nmcliStdout) {
