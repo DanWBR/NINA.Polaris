@@ -24076,7 +24076,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 <template x-if="storagePush.enabled">
                     <div>
                         <label class="bs-cfield"><span class="bs-cflbl">Protocol</span>
-                            <select class="bs-cinput" x-model="storagePush.kind">
+                            <select class="bs-cinput" x-model="storagePush.kind" @change="onStorageKindChange()">
                                 <option value="smb">SMB / NAS</option>
                                 <option value="sftp">SFTP (SSH)</option>
                                 <option value="local">Mounted folder</option>

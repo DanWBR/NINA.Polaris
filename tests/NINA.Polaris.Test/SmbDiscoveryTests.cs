@@ -12,8 +12,13 @@
 // for more details. You should have received a copy of the license along with
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
+using System;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Makaretu.Dns;
 using NINA.Polaris.Endpoints;
 using NINA.Polaris.Services;
@@ -93,6 +98,25 @@ public class SmbDiscoveryTests {
         });
         Assert.That(sorted.Select(s => s.Address),
             Is.EqualTo(new[] { "192.168.3.50", "192.168.3.9", "192.168.3.20", "192.168.3.100" }));
+    }
+
+    [TestCase(0, 445)]
+    [TestCase(1445, 1445)]
+    [TestCase(22, 445)]      // left over from SFTP
+    [TestCase(139, 445)]     // the NetBIOS transport
+    [TestCase(70000, 445)]
+    public void ThePortInTheSettingsIsTheOneUsed(int configured, int used) =>
+        Assert.That(SmbStorageTarget.PortToUse(configured), Is.EqualTo(used));
+
+    [Test]
+    public async Task TheConnectionGoesToTheConfiguredPort() {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var accepted = Task.Run(async () => { using var c = await listener.AcceptTcpClientAsync(); });
+        var cfg = new StorageConfig("smb", "127.0.0.1", port, "Astro", "", "", "", "");
+        _ = Task.Run(() => new SmbStorageTarget().TestAsync(cfg, default));
+        Assert.That(await Task.WhenAny(accepted, Task.Delay(5000)), Is.SameAs(accepted));
     }
 
     [Test]

@@ -35623,6 +35623,8 @@ function ninaApp() {
         // picked, because the config load only probes when the SAVED kind is
         // already the cloud one.
         onStorageKindChange() {
+            // A port belongs to its protocol: 0 is the default of the new one.
+            this.storagePush.port = 0;
             if (this.storagePush.kind === 'rclone' && !this.storagePush.rcloneChecked) {
                 this.loadRcloneInfo();
             }
@@ -35846,6 +35848,7 @@ function ninaApp() {
             const s = this.storagePush;
             if (!s.serverPick) return;
             s.host = s.serverPick;
+            s.port = 0;   // the search only finds servers on the default port
             this.storageHostChanged(true);
         },
         // The shares and the learned name belong to the host they came from.
@@ -35862,7 +35865,7 @@ function ninaApp() {
             s.listingShares = true; s.shareNote = ''; s.shares = []; s.sharePick = '';
             try {
                 const d = await this.apiPostJson('/api/storage/smb/shares', {
-                    host, domain: s.domain, username: s.username, guest: !!s.guest,
+                    host, port: Number(s.port) || 0, domain: s.domain, username: s.username, guest: !!s.guest,
                     password: s.password.length > 0 ? s.password : null
                 }, { timeout: 60000 });
                 if (s.host !== host) return;   // the operator moved on to another server

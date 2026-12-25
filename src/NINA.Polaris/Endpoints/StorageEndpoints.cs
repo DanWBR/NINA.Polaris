@@ -92,7 +92,7 @@ public static class StorageEndpoints {
                 else return Results.Ok(new { ok = false,
                     message = "Type the password. The stored one belongs to another server or user." });
             }
-            var cfg = new StorageConfig("smb", host, 0, "", "", (req.Domain ?? "").Trim(), user, password);
+            var cfg = new StorageConfig("smb", host, req.Port, "", "", (req.Domain ?? "").Trim(), user, password);
             try {
                 var shares = await Task.Run(() => SmbStorageTarget.ListShares(cfg)).WaitAsync(ct);
                 return Results.Ok(new { ok = true, shares });
@@ -398,7 +398,8 @@ public static class StorageEndpoints {
         int LinkSharePercent = 0, string? RemoteName = null, string? BandwidthLimit = null,
         bool PushOnSessionEnd = false);
 
-    public record SmbSharesRequest(string? Host, string? Domain, string? Username, string? Password, bool Guest = false);
+    public record SmbSharesRequest(string? Host, string? Domain, string? Username, string? Password, bool Guest = false,
+                                   int Port = 0);
     public record PushFolderRequest(string Path);
     public record RecentRequest(int Index);
     public record RcloneRemoteRequest(string? Name, string? Type,
