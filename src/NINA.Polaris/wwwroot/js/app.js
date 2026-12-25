@@ -1939,7 +1939,7 @@ function ninaApp() {
 
         // Server-side continuous video stream. Started by the Stream
         // button in PREVIEW; backend's CameraStreamService auto-picks
-        // Settings > Image Output: removable drives mounted now (/api/usb/drives).
+        // Settings > Capture disk: removable drives mounted now (/api/usb/drives).
         usbDrives: { list: [], pick: '', loaded: false, busy: false },
         // Once-a-night mount date/time/location prompt from the server
         // (null when nothing is asked) and the in-flight answer.
@@ -36066,7 +36066,7 @@ function ninaApp() {
                 + 'Turn the cooler on in RIGS → Camera first, or proceed anyway?',
                 { title: 'Cooler is off', okLabel: 'Start anyway', cancelLabel: 'Cancel', danger: true });
         },
-        // Settings > Image Output: list the removable drives mounted now. The
+        // Settings > Capture disk: list the removable drives mounted now. The
         // hot-plug prompt below only offers a drive that appears while Polaris
         // runs, so one plugged in before the host booted needed this.
         async usbDrivesLoad() {
@@ -36098,6 +36098,8 @@ function ninaApp() {
                 if (resp.ok && r.imageOutputDir) {
                     this.settings.imageOutputDir = r.imageOutputDir;
                     this.toast('Capture home set to ' + r.imageOutputDir, 'ok');
+                    // The same card says where captures go, from the survey.
+                    if (this.storage.surveyed) await this.storageCheck();
                     try { await this._studioRefreshAfterFileOp(); } catch (_) {}
                 } else {
                     this.toast('Could not use the USB drive' + (r.error ? ': ' + r.error : ''), 'error');
@@ -40001,7 +40003,7 @@ function ninaApp() {
                 // happened when Host name became Display name.
                 ['Appearance & interface', ['appearance', 'display name', 'host name']],
                 ['Location & time',     ['clock', 'observatory']],
-                ['Equipment & capture', ['hardware', 'indi server', 'indi status', 'plate solving', 'sequencer']],
+                ['Equipment & capture', ['capture disk', 'hardware', 'indi server', 'indi status', 'plate solving', 'sequencer']],
                 ['AI Tools', ['assistant', 'ai models']],
                 ['Image processing', ['gpu acceleration (opencl)', 'external tools', 'image cache', 'image output', 'colour calibration data', 'scripts (beta)']],
                 ['Network & security',  ['authentication', 'https certificate',
