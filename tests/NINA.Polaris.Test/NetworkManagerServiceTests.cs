@@ -92,6 +92,47 @@ public class NetworkManagerServiceTests {
         Assert.That(NetworkManagerService.ParseGateway(input), Is.Null);
     }
 
+    // ----- ClassifyGatewayPing -----
+
+    [Test]
+    public void ClassifyGatewayPing_Reply_IsReachable() {
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(0, ""),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.Reachable));
+    }
+
+    [Test]
+    public void ClassifyGatewayPing_NoReply_KeepsWaiting() {
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(1, ""),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.NoReply));
+    }
+
+    [Test]
+    public void ClassifyGatewayPing_MissingCapNetRaw_IsUnavailable() {
+        // iputils 20250605 on the Orange Pi 5 Pro image, run as polaris.
+        const string err = "ping: socktype: SOCK_RAW\nping: socket: Operation not permitted\n"
+                         + "ping: => missing cap_net_raw+p capability or setuid?\n";
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(2, err),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.PingUnavailable));
+    }
+
+    [Test]
+    public void ClassifyGatewayPing_NotInstalled_IsUnavailable() {
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(127, "No such file or directory"),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.PingUnavailable));
+    }
+
+    [Test]
+    public void ClassifyGatewayPing_OtherError_KeepsWaiting() {
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(2, "ping: connect: Network is unreachable"),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.NoReply));
+    }
+
+    [Test]
+    public void ClassifyGatewayPing_ProcessTimeout_KeepsWaiting() {
+        Assert.That(NetworkManagerService.ClassifyGatewayPing(-1, "Process timed out"),
+            Is.EqualTo(NetworkManagerService.GatewayProbe.NoReply));
+    }
+
     // ----- ValidateSsidPsk -----
 
     [Test]
