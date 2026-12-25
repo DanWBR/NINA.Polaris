@@ -94,7 +94,8 @@ public static class StorageEndpoints {
             }
             var cfg = new StorageConfig("smb", host, req.Port, "", "", (req.Domain ?? "").Trim(), user, password);
             try {
-                var shares = await Task.Run(() => SmbStorageTarget.ListShares(cfg)).WaitAsync(ct);
+                var shares = await SmbServerMemory.WaitOrLeaveAsync(
+                    Task.Run(() => SmbStorageTarget.ListShares(cfg)), ct);
                 return Results.Ok(new { ok = true, shares });
             } catch (Exception ex) when (ex is not OperationCanceledException) {
                 return Results.Ok(new { ok = false, message = ex.Message });

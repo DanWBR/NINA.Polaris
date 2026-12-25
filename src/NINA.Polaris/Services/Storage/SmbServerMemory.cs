@@ -58,9 +58,7 @@ public static class SmbServerMemory {
         try {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(3));
-            // WaitAsync, because on Linux the lookup itself doesn't stop at the
-            // token: without a DNS server to answer it ran for some 20 s.
-            var entry = await Dns.GetHostEntryAsync(ip.ToString(), cts.Token).WaitAsync(cts.Token);
+            var entry = await WaitOrLeaveAsync(Dns.GetHostEntryAsync(ip.ToString(), cts.Token), cts.Token);
             var name = UsableReverseName(entry.HostName);
             if (name != null) return name;
         } catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) {
@@ -146,11 +144,22 @@ public static class SmbServerMemory {
         return Eq(a.Host, b.Host);
     }
 
+    /// <summary>Wait for work that doesn't stop at the token by itself, and
+    /// leave it behind when the token fires. On Linux a DNS lookup is like
+    /// that: without a server to answer, it ran for some 20 s. The error of the
+    /// abandoned work is read here, or it would be written as a crash report
+    /// when the task is collected.</summary>
+    internal static Task<T> WaitOrLeaveAsync<T>(Task<T> work, CancellationToken ct) {
+        _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return work.WaitAsync(ct);
+    }
+
     private static async Task<IPAddress?> DnsV4Async(string name, TimeSpan timeout, CancellationToken ct) {
         try {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeout);
-            var addrs = await Dns.GetHostAddressesAsync(name, cts.Token).WaitAsync(cts.Token);
+            var addrs = await WaitOrLeaveAsync(Dns.GetHostAddressesAsync(name, cts.Token), cts.Token);
             return addrs.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
         } catch (Exception ex) when (ex is SocketException or OperationCanceledException or ArgumentException) {
             return null;
