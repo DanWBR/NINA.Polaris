@@ -50,6 +50,9 @@ public class ImageRelayService : IDisposable {
     private readonly ProfileService? _profiles;
     private ImageBuffer? _latestImage;
     private IImageData? _latestImageData;
+    // Set while the latest frame is the colour stack, whose _latestImageData is
+    // the reduced copy that went on the wire: builds the full one on request.
+    private FullStack? _latestFull;
     private byte[]? _latestJpeg;
 
     // The live STACK's own picture, kept apart from _latestImage. Those hold
@@ -87,8 +90,38 @@ public class ImageRelayService : IDisposable {
     /// IImageData, so callers (notably the PREVIEW plate-solve
     /// endpoint) can hand it to FITSWriter without round-tripping
     /// through ImageBuffer (which drops metadata). Mirrors the
-    /// LatestImage lifetime, replaced on every RelayImageAsync.</summary>
-    public IImageData? LatestImageData => _latestImageData;
+    /// LatestImage lifetime, replaced on every RelayImageAsync.
+    ///
+    /// <para>For the colour live stack this BUILDS the full-resolution image
+    /// from the accumulators, 6 bytes per pixel, and the relay doesn't keep it:
+    /// read it once into a local, and use <see cref="LatestImageKey"/> to ask
+    /// whether there is a new one. Once the stack has been reset, it is the
+    /// reduced copy that went to the clients.</para></summary>
+    public IImageData? LatestImageData {
+        get {
+            var data = _latestImageData;
+            return _latestFull is { } full && ReferenceEquals(full.Preview, data) ? full.Get() ?? data : data;
+        }
+    }
+
+    /// <summary>Identifies the latest frame without building it: a different
+    /// object after every relayed frame, null before the first.</summary>
+    public object? LatestImageKey => _latestImageData;
+
+    // The full-resolution stack behind a preview, built when somebody asks and
+    // shared for as long as they hold it.
+    private sealed class FullStack(IImageData preview, Func<IImageData?> build) {
+        private WeakReference<IImageData>? _built;
+        public IImageData Preview => preview;
+        public IImageData? Get() {
+            lock (this) {
+                if (_built != null && _built.TryGetTarget(out var alive)) return alive;
+                var image = build();
+                _built = image != null ? new WeakReference<IImageData>(image) : null;
+                return image;
+            }
+        }
+    }
 
     // A full-frame raw relay is BIG (a 4144x2822 16-bit sub is ~22 MB raw,
     // ~19 MB after LZ4 — astro data barely compresses). On an SBC uplink that
@@ -440,6 +473,16 @@ public class ImageRelayService : IDisposable {
     internal static bool IsNoiseFrame(string? imageType) {
         var t = (imageType ?? "").Trim().ToUpperInvariant();
         return t is "BIAS" or "DARK" or "DARKFLAT" or "DARK_FLAT" or "DARKFLATS";
+    }
+
+    /// <summary>Broadcast the colour live stack. <paramref name="preview"/> is
+    /// already reduced for the wire, and it is also what the preview endpoint
+    /// serves. <paramref name="buildFull"/> makes the full-resolution stack for
+    /// <see cref="LatestImageData"/>, and answers null once the stack is
+    /// gone.</summary>
+    public Task<bool> RelayColourStackAsync(IImageData preview, Func<IImageData?> buildFull) {
+        _latestFull = new FullStack(preview, buildFull);
+        return RelayRgbRawAsync(preview, maxDim: 0, kind: FrameKind.LiveStack);
     }
 
     public Task<bool> RelayRgbRawAsync(IImageData rgb, int maxDim = 1536,

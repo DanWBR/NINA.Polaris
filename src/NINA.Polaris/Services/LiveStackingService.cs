@@ -273,7 +273,6 @@ public class LiveStackingService {
     // Per-pixel sum of weights, the mean's denominator while FrameWeighting is
     // on (_countBuffer stays the number of frames, for rejection + coverage).
     private float[]? _weightBuffer;
-    private ushort[]? _scratchNorm;
     // Last reference-orientation alignment, the prediction for the next frame.
     private AffineTransform? _lastAligned;
     // Last post-flip (180-deg) alignment, the prediction for the next flipped frame.
@@ -322,27 +321,17 @@ public class LiveStackingService {
         get { lock (_lock) { return _lastFullResFrame; } }
     }
 
-    private ushort[]? _scratchCal;
-    private ushort[]? _scratchCosmetic;
-    private ushort[]? _dbR, _dbG, _dbB;
-    private ushort[]? _warpR, _warpG, _warpB, _warpMono;
-    private ushort[]? _scratchSnr;
+    // The frame's private copy: calibrated, or for the hot-pixel correction.
+    private ushort[]? _scratchFrame;
+    // The mosaic's luminance, for star detection.
+    private ushort[]? _scratchDetect;
+    // Debayer + warp + accumulate, a strip of rows at a time.
+    private readonly LiveStackStrips _strips = new();
 
     private static void EnsureScratch(ref ushort[]? buf, int length) {
         if (buf == null || buf.Length != length) buf = new ushort[length];
     }
 
-    /// <summary>
-    /// Pick the live-stack working resolution when the operator left it on auto:
-    /// the largest resolution (smallest bin) whose per-pixel working set still
-    /// fits a slice of the machine's RAM.
-    ///
-    /// <para>A session costs roughly 38 bytes per pixel in colour (4 count + 12
-    /// RGB accumulators + 16 scratch planes + transient) and ~30 in mono, so an
-    /// 11.7 MP OSC frame is ~440 MB at 1:1 and a 26 MP one ~990 MB. Budgeting a
-    /// quarter of physical RAM keeps that from crowding out the capture path,
-    /// INDI and the OS — which is exactly what pushed a 1 GB board over.</para>
-    /// </summary>
     /// <summary>Resolve the divisor for this session: the operator's per-rig
     /// choice when they made one, otherwise the auto pick. Auto is only the
     /// INITIAL state — once a value is stored it always wins.</summary>
@@ -353,86 +342,71 @@ public class LiveStackingService {
                       && props.BayerPattern != BayerPatternEnum.None
                       && props.BayerPattern != BayerPatternEnum.Auto;
         long ram = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-        return ResolveAutoBinning((long)props.Width * props.Height, colour, ram, ExtraBytesPerPixel());
+        return ResolveAutoBinning((long)props.Width * props.Height, colour, ram, CurrentOptions());
     }
 
-    /// <summary>Per-pixel buffers on top of the measured base cost: the
-    /// rejection statistics (M2 + a luminance running sum, 8 B) and the frame
-    /// weights (4 B). The 96 B/px base was measured with neither.</summary>
-    internal long ExtraBytesPerPixel() {
+    /// <summary>The session options that take memory of their own.</summary>
+    internal readonly record struct StackCostOptions(bool Rejection, bool Weighting, bool Calibration);
+
+    private StackCostOptions CurrentOptions() {
         var rig = _profiles?.ActiveEquipmentProfile;
-        bool rej = rig?.LiveStackSigmaRejection ?? SigmaRejection;
-        bool wt = rig?.LiveStackWeightFrames ?? FrameWeighting;
-        return (rej ? 8 : 0) + (wt ? 4 : 0);
+        return new(rig?.LiveStackSigmaRejection ?? SigmaRejection,
+                   rig?.LiveStackWeightFrames ?? FrameWeighting,
+                   rig?.LiveStackPreProcessing?.CalibrationEnabled ?? false);
     }
 
-    /// <summary>Per-pixel working-set cost of a live-stack session, in bytes.
-    ///
-    /// This used to be 38 (colour), derived by adding up the buffers on paper:
-    /// 4 count + 12 accumulators + 16 scratch + ~6 transient. Measured on a
-    /// Radxa Dragon Q6A against an IMX571-class OSC, that accounting is off by
-    /// roughly 3x, because it counts the buffers the design names and not the
-    /// churn around them (debayer and warp working per plane, the encoder's
-    /// copy, GC headroom before a collection actually lands):
-    ///
-    ///     1:2  3124x2088  =  6.52 Mpx  ->  1305 MB RSS peak
-    ///     1:1  6248x4176  = 26.09 Mpx  ->  3096 MB RSS peak
-    ///
-    /// Two points: (3096-1305) MiB / 19.57 Mpx = 96 B/px with a ~710 MiB floor.
-    /// Both points then reproduce to under 1%. The figure predicts the PEAK,
-    /// which is what runs a host out of memory; steady state sits ~1 GiB lower
-    /// because much of the difference is per-frame garbage. That was measured
-    /// directly: with the stack idle at 26 frames and nothing released, RSS
-    /// decayed from 2801 to 1965 MiB on its own as allocation pressure stopped.
-    ///
-    /// Caveat worth keeping: an earlier bench on an OrangePi 5 Pro (4 GiB,
-    /// 11.7 Mpx) measured 903 MiB where this model predicts 1780. The likely
-    /// reason is that the .NET GC sizes its heap to the machine, so cost is
-    /// partly a function of available RAM rather than of pixels alone. Until
-    /// that is measured on a small board, treat this as calibrated for
-    /// 5 GiB-class hosts and do not tighten the Fits rule on its strength.
-    ///
-    /// The mono figure keeps the old 0.79 ratio to colour. It is NOT measured:
-    /// there was no mono sensor on the bench.</summary>
-    internal static long StackBytesPerPixel(bool colour) => colour ? 96 : 76;
+    /// <summary>Bytes per pixel of the STACK: the accumulators (4 for the frame
+    /// count, 4 per channel, 8 for the rejection statistics, 4 for the weights),
+    /// and in mono 12 more for the stacked image that goes to the clients at
+    /// full size, the one before it, and its compressed copy. The colour
+    /// preview is reduced before it is sent, so it costs next to nothing.</summary>
+    internal static long StackBytesPerPixel(bool colour, StackCostOptions o) =>
+        (colour ? 16 : 8 + 12) + (o.Rejection ? 8 : 0) + (o.Weighting ? 4 : 0);
 
-    /// <summary>Fixed cost of a session regardless of frame size: the decoded
-    /// sub, the preview JPEG, the star lists and the per-session scratch that
-    /// does not scale with the stacking resolution. Measured as the intercept
-    /// of the two points above. Its absence is why 1:4 Quarter used to be
-    /// advertised at ~59 MB when it cannot cost less than the floor.</summary>
-    internal const long StackFloorBytes = 710L * 1024 * 1024;
+    /// <summary>Bytes per pixel of the SENSOR, whatever the stacking resolution:
+    /// the sub as it arrives and decoded, the copy that is corrected, and the
+    /// one the stars are found in. The masters add 6 (a 16-bit dark and a float
+    /// flat).</summary>
+    internal static long SensorBytesPerPixel(StackCostOptions o) => 14 + (o.Calibration ? 6 : 0);
 
-    /// <summary>Peak working set a live-stack session would reach at this
-    /// pixel count, in bytes. One place, so the estimate the UI shows and the
-    /// rule that picks Auto can never drift apart.</summary>
-    internal static long EstimateStackBytes(long pixelCount, bool colour, long extraBytesPerPixel = 0) =>
-        pixelCount <= 0 ? 0 : StackFloorBytes + (pixelCount * (StackBytesPerPixel(colour) + extraBytesPerPixel));
+    /// <summary>What Polaris takes with a stack running before counting any
+    /// pixel: the server itself, the runtime's working room, the strip
+    /// buffers.</summary>
+    internal const long StackFloorBytes = 512L * 1024 * 1024;
 
-    /// <summary>How much of the machine a live stack may claim.
+    /// <summary>How much may be allocated between two collections, see
+    /// <see cref="ReleaseFrameGarbage"/>: a sixteenth of the RAM, 512 MB at
+    /// most.</summary>
+    internal static long FrameGarbageBytes(long totalRamBytes) => Math.Min(totalRamBytes / 16, 512L * 1024 * 1024);
+
+    /// <summary>Peak resident memory of the process with a live stack running,
+    /// in bytes. One place, so the estimate the UI shows and the rule that picks
+    /// Auto can never drift apart.
     ///
-    /// Was TotalAvailableMemoryBytes/4, which paired with the old 3x-low
-    /// per-pixel figure to look about right by cancelling error. With a
-    /// truthful estimate a quarter of RAM would reject options that demonstrably
-    /// run: 1:2 on this 5 GiB board measures 1206 MB against a 1.27 GiB
-    /// quarter-budget. Reserve room for the OS and the rest of Polaris instead,
-    /// and let the stack have what is genuinely left.
+    /// <para>Fitted to the whole server stacking 26 MP and 11.7 MP frames of an
+    /// ASI2600MC Pro, colour and mono, at 1:1 and 1:2, in Linux virtual machines
+    /// with 2 and 4 GB (2026-12-27). Every one of the nine peaks is within 7% of
+    /// it; StackMemoryEstimateTests has them.</para></summary>
+    internal static long EstimateStackBytes(long sensorPixels, int bin, bool colour, long totalRamBytes,
+                                            StackCostOptions options) {
+        if (sensorPixels <= 0) return 0;
+        return StackFloorBytes + FrameGarbageBytes(totalRamBytes)
+             + sensorPixels * SensorBytesPerPixel(options)
+             + sensorPixels / ((long)bin * bin) * StackBytesPerPixel(colour, options);
+    }
+
+    /// <summary>How much of the machine a live stack may claim: the RAM less
+    /// what the rest of the host needs while a stack runs. That is the system,
+    /// indiserver and its drivers, the storage push, and the plate solver (ASTAP
+    /// takes 100 MB for a 26 MP sub).
     ///
-    /// The reserve is what the rest of the host needs while a stack runs: the
-    /// kernel, indiserver and its drivers, a plate solve on a 26 MP frame (a
-    /// few hundred MB of ASTAP on its own), the storage push. On an OrangePi
-    /// 5 Pro (3910 MiB) a 768 MiB reserve let a 26 MP colour stack through at
-    /// 1:1 with 43 MiB to spare on paper, and the kernel OOM-killed the process
-    /// at 2.5 GiB RSS during the session. So the reserve is 1.25 GiB or a
-    /// quarter of RAM, whichever is larger: that board now gets 1:2, a 5 GiB
-    /// host still gets 1:1 (measured 3096 MiB peak against a 3840 MiB budget).
-    ///
-    /// Deliberately not tighter than that: with a real floor in the estimate a
-    /// strict budget would refuse every option on a 2 GiB board. Better to
-    /// advertise an honest number than to block a resolution that may well run.</summary>
+    /// <para>1.25 GiB or a quarter of the RAM, whichever is larger, but not more
+    /// than 35% of it: on a 2 GB board the fixed 1.25 GiB left less than the
+    /// floor of the estimate, so every resolution was refused and Auto went to
+    /// 1:4 for any camera at all.</para></summary>
     internal static long StackBudgetBytes(long totalRamBytes) {
-        long reserve = Math.Max(1280L * 1024 * 1024, totalRamBytes / 4);
-        return Math.Max(96L * 1024 * 1024, totalRamBytes - reserve);
+        long reserve = Math.Max(Math.Min(1280L * 1024 * 1024, totalRamBytes * 35 / 100), totalRamBytes / 4);
+        return totalRamBytes - reserve;
     }
 
     /// <summary>
@@ -453,7 +427,7 @@ public class LiveStackingService {
         long budget = StackBudgetBytes(ram);
         var list = new List<StackBinningOption>();
         foreach (var bin in new[] { 1, 2, 4 }) {
-            long cost = EstimateStackBytes(px / ((long)bin * bin), colour, ExtraBytesPerPixel());
+            long cost = EstimateStackBytes(px, bin, colour, ram, CurrentOptions());
             list.Add(new StackBinningOption(
                 Bin: bin,
                 EstimatedMB: (int)(cost / (1024 * 1024)),
@@ -467,15 +441,14 @@ public class LiveStackingService {
     public int StackBudgetMB =>
         (int)(StackBudgetBytes(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes) / (1024 * 1024));
 
-    internal static int ResolveAutoBinning(long pixelCount, bool colour, long totalRamBytes,
-            long extraBytesPerPixel = 0) {
-        if (pixelCount <= 0) return 1;
-        // Same estimate and same budget the dropdown shows. This used to carry
-        // its own copy of the per-pixel constant, so a correction in one place
-        // would have left Auto picking against the old number.
+    /// <summary>The finest resolution whose estimate fits the budget, the same
+    /// two numbers the dropdown shows.</summary>
+    internal static int ResolveAutoBinning(long sensorPixels, bool colour, long totalRamBytes,
+            StackCostOptions options) {
+        if (sensorPixels <= 0) return 1;
         long budget = StackBudgetBytes(totalRamBytes);
         foreach (var bin in new[] { 1, 2, 4 }) {
-            if (EstimateStackBytes(pixelCount / ((long)bin * bin), colour, extraBytesPerPixel) <= budget) return bin;
+            if (EstimateStackBytes(sensorPixels, bin, colour, totalRamBytes, options) <= budget) return bin;
         }
         return 4;
     }
@@ -488,10 +461,10 @@ public class LiveStackingService {
     /// where they were. Cheaper and blunter than a debayer, which is all the
     /// detector needs; the pixels that get stacked are still the untouched
     /// mosaic.</summary>
-    internal static ushort[] CfaPseudoLuminance(ushort[] src, int w, int h) {
+    internal static ushort[] CfaPseudoLuminance(ushort[] src, int w, int h, ushort[]? dest = null) {
         if (src == null || w < 2 || h < 2) return src!;
-        var dst = new ushort[src.Length];
-        for (int y = 0; y < h; y++) {
+        var dst = dest != null && dest.Length == src.Length ? dest : new ushort[src.Length];
+        Parallel.For(0, h, y => {
             int y1 = y + 1 < h ? y + 1 : y;
             int r0 = y * w, r1 = y1 * w;
             for (int x = 0; x < w; x++) {
@@ -499,7 +472,7 @@ public class LiveStackingService {
                 dst[r0 + x] = (ushort)((src[r0 + x] + src[r0 + x1]
                                         + src[r1 + x] + src[r1 + x1]) >> 2);
             }
-        }
+        });
         return dst;
     }
 
@@ -977,18 +950,15 @@ public class LiveStackingService {
             _m2Buffer = null;
             _lumSumBuffer = null;
             _weightBuffer = null;
-            _scratchNorm = null;
             _lastAligned = null;
             _lastAlignedFlipped = null;
             _refBackground = null;
             _refNoise = 0;
             _refSignal = 0;
             LastFrameWeight = 1;
-            _scratchCal = null;
-            _scratchCosmetic = null;
-            _dbR = null; _dbG = null; _dbB = null;
-            _warpR = null; _warpG = null; _warpB = null; _warpMono = null;
-            _scratchSnr = null;
+            _scratchFrame = null;
+            _scratchDetect = null;
+            _strips.Release();
             RejectedPixels = 0;
             _colorActive = false;
             _bayerPattern = BayerPatternEnum.None;
@@ -1159,10 +1129,9 @@ public class LiveStackingService {
         // deliberately NOT freed here (that's what Reset() is for). Under the
         // lock so we don't null a buffer a frame in flight is mid-write on.
         lock (_lock) {
-            _scratchCal = null;
-            _dbR = null; _dbG = null; _dbB = null;
-            _warpR = null; _warpG = null; _warpB = null; _warpMono = null;
-            _scratchSnr = null;
+            _scratchFrame = null;
+            _scratchDetect = null;
+            _strips.Release();
             // Same reasoning for the retained full-resolution sub (~52 MB on a
             // 26 MP sensor): it only serves solves of a LIVE frame, and no new
             // frames arrive while stopped. The recentre path does not depend on
@@ -1254,8 +1223,8 @@ public class LiveStackingService {
             // retains the RAW frame, the writer saves the RAW frame), so the
             // calibrated copy is written into session scratch instead of a
             // fresh ~18 MB array per frame.
-            EnsureScratch(ref _scratchCal, imageData.Data.Length);
-            var res = await _preProcessor.ApplyAsync(imageData, preProcSettings, _scratchCal, ct);
+            EnsureScratch(ref _scratchFrame, imageData.Data.Length);
+            var res = await _preProcessor.ApplyAsync(imageData, preProcSettings, _scratchFrame, ct);
             if (res.Success && (res.MasterDarkUsed != null
                                 || res.MasterFlatUsed != null
                                 || res.MasterBiasUsed != null)) {
@@ -1304,9 +1273,9 @@ public class LiveStackingService {
             // already archived it above. Copy to scratch only when no earlier stage
             // (calibration / BGE) already handed us a private buffer.
             if (ReferenceEquals(data, imageData.Data)) {
-                EnsureScratch(ref _scratchCosmetic, data.Length);
-                Array.Copy(data, _scratchCosmetic!, data.Length);
-                data = _scratchCosmetic!;
+                EnsureScratch(ref _scratchFrame, data.Length);
+                Array.Copy(data, _scratchFrame!, data.Length);
+                data = _scratchFrame!;
             }
             // Prefer the frame's own pattern; fall back to the last good one so a
             // transient CCD_CFA drop doesn't flip us to a non-CFA pass mid-session.
@@ -1327,11 +1296,9 @@ public class LiveStackingService {
             }
         }
 
-        // MEMOPT3: reduce the WORKING resolution of the stack. Every per-pixel
-        // buffer of a session (count, R/G/B accumulators, the eight scratch
-        // planes) scales with this, ~38 B/px in colour — 440 MB for an 11.7 MP
-        // OSC frame at 1:1, ~990 MB for a 26 MP one, which simply does not fit
-        // a 1-1.5 GB SBC. Binning happens AFTER calibration/BGE (their masters
+        // MEMOPT3: reduce the WORKING resolution of the stack. The accumulators
+        // scale with this (see StackBytesPerPixel), 700 MB in colour for a 26 MP
+        // sensor at 1:1, which doesn't fit a small board. Binning happens AFTER calibration/BGE (their masters
         // are full-resolution) and AFTER SaveFrameIfEnabled, so the subs on disk
         // are always full res — only the EAA preview is reduced. Star detection
         // and alignment also get ~bin^2 cheaper, which helps the SBC keep
@@ -1375,10 +1342,11 @@ public class LiveStackingService {
         // for "alignment failed". The same frame through the 2x2 mean: MAD 162,
         // threshold 15423, 85 stars. BinFrame does not help here, it keeps the
         // mosaic by design so debayer still works downstream.
-        var detectSrc = (props.BayerPattern != BayerPatternEnum.None
-                         && props.BayerPattern != BayerPatternEnum.Auto)
-            ? CfaPseudoLuminance(data, props.Width, props.Height)
-            : data;
+        var detectSrc = data;
+        if (props.BayerPattern != BayerPatternEnum.None && props.BayerPattern != BayerPatternEnum.Auto) {
+            EnsureScratch(ref _scratchDetect, data.Length);
+            detectSrc = CfaPseudoLuminance(data, props.Width, props.Height, _scratchDetect);
+        }
         var stars = _detector.Detect(detectSrc, props.Width, props.Height);
         _logger.LogDebug("Detected {Count} stars in frame", stars.Count);
 
@@ -1386,10 +1354,9 @@ public class LiveStackingService {
         // against a mode that handed the accumulator to the browser, and
         // keeping the block avoids re-flowing 300 lines to delete a condition.
         {
-            ushort[]? alignedData;
             // Transform that aligned THIS frame onto the reference grid
-            // (null for the reference frame / identity). In colour mode we
-            // apply it per-debayered-plane instead of warping the raw CFA.
+            // (null for the reference frame / identity). LiveStackStrips
+            // applies it per debayered plane, never to the raw CFA.
             AffineTransform? usedTransform = null;
             // Second-order refinement of usedTransform, when it clearly fits
             // the stars better (see PolynomialWarp); null = warp with the affine.
@@ -1528,7 +1495,6 @@ public class LiveStackingService {
                     // later change can hint a flip before alignment proves it.
                     _referencePier = _equipment?.Telescope?.SideOfPier ?? PierSide.pierUnknown;
                     _flipped = false;
-                    alignedData = data;
                 } else {
                     if (props.Width != _width || props.Height != _height) {
                         RecordReject($"size mismatch {props.Width}x{props.Height} vs {_width}x{_height}");
@@ -1548,10 +1514,9 @@ public class LiveStackingService {
                     // pier hint says so or we're already tracking a flip.
                     bool flippedFirst = _flipped || pierFlipHint;
 
-                    alignedData = TryAlignOriented(stars, data, flippedFirst,
-                        MayProbeFlipped(_referencePier, curPier, _flipped), out bool usedFlipped, out usedTransform,
-                        out usedWarp);
-                    if (alignedData == null) {
+                    if (!TryAlignOriented(stars, flippedFirst,
+                            MayProbeFlipped(_referencePier, curPier, _flipped), out bool usedFlipped, out usedTransform,
+                            out usedWarp)) {
                         RecordReject($"alignment failed ({stars.Count} stars detected)");
                         AlignmentFailuresInARow++;
                         // A flip that the mount reports also counts when the
@@ -1575,152 +1540,41 @@ public class LiveStackingService {
                     }
                 }
 
-                if (_colorActive) {
-                    // Colour: debayer the ORIGINAL frame to RGB, then warp
-                    // each plane with the transform that aligned it (null =
-                    // reference, no warp). Interpolation stays within a
-                    // colour channel, so no CFA smear. Accumulate per channel
-                    // into the 3 buffers, sharing one coverage count.
-                    // MEMOPT: both stages write into session scratch — these
-                    // planes are consumed by the accumulate loop below and
-                    // never escape, so 6× ushort[N] (~108 MB on 9 MP) of
-                    // per-frame LOH churn becomes a fixed session allocation.
-                    int pc = _width * _height;
-                    EnsureScratch(ref _dbR, pc);
-                    EnsureScratch(ref _dbG, pc);
-                    EnsureScratch(ref _dbB, pc);
-                    BayerDebayer.Bilinear(data, _width, _height, _bayerPattern, _dbR!, _dbG!, _dbB!);
-                    ushort[] r = _dbR!, g = _dbG!, b = _dbB!;
-                    // Background + noise on the unwarped planes (the warp's
-                    // empty border would bias them).
-                    var nst = (BackgroundNormalization || FrameWeighting)
-                        ? LiveStackFrameNorm.ForPlanes(new[] { r, g, b }, _width, _height) : null;
-                    double w = NoteFrameStats(nst, stars, isReference);
-                    if (usedTransform != null) {
-                        EnsureScratch(ref _warpR, pc);
-                        EnsureScratch(ref _warpG, pc);
-                        EnsureScratch(ref _warpB, pc);
-                        if (usedWarp != null) {
-                            r = ImageResampler.ApplyWarp(r, _width, _height, usedWarp, _warpR!);
-                            g = ImageResampler.ApplyWarp(g, _width, _height, usedWarp, _warpG!);
-                            b = ImageResampler.ApplyWarp(b, _width, _height, usedWarp, _warpB!);
-                        } else {
-                            r = ImageResampler.ApplyTransform(r, _width, _height, usedTransform, _warpR!);
-                            g = ImageResampler.ApplyTransform(g, _width, _height, usedTransform, _warpG!);
-                            b = ImageResampler.ApplyTransform(b, _width, _height, usedTransform, _warpB!);
-                        }
-                    }
-                    if (BackgroundNormalization && nst != null && _refBackground is { Length: 3 } rb && !isReference) {
-                        LiveStackFrameNorm.Subtract(r, nst.Background[0] - rb[0]);
-                        LiveStackFrameNorm.Subtract(g, nst.Background[1] - rb[1]);
-                        LiveStackFrameNorm.Subtract(b, nst.Background[2] - rb[2]);
-                    }
-                    int accN = Math.Min(r.Length, _stackR!.Length);
-                    bool rej = SigmaRejection && _m2Buffer != null && _lumSumBuffer != null;
-                    float wf = (float)w;
-                    var wbuf = _weightBuffer;
-                    for (int i = 0; i < accN; i++) {
-                        // Off-canvas after warp is 0 in all three planes.
-                        if (r[i] > 0 || g[i] > 0 || b[i] > 0) {
-                            if (rej) {
-                                // Reject on luminance: an outlier in brightness
-                                // (cosmic ray, hot pixel) drops the whole RGB
-                                // triple so colour balance isn't skewed.
-                                double lum = 0.299 * r[i] + 0.587 * g[i] + 0.114 * b[i];
-                                if (!KappaSigmaStack.Accept(_lumSumBuffer!, _countBuffer!, _m2Buffer!,
-                                        i, lum, SigmaMinFrames, SigmaKappa)) {
-                                    RejectedPixels++;
-                                    continue;
-                                }
-                                _stackR![i] += wf * r[i];
-                                _stackG![i] += wf * g[i];
-                                _stackB![i] += wf * b[i];
-                                if (wbuf != null) wbuf[i] += wf;
-                                // Update increments the shared count for us.
-                                KappaSigmaStack.Update(_lumSumBuffer!, _countBuffer!, _m2Buffer!, i, lum);
-                            } else {
-                                _stackR![i] += wf * r[i];
-                                _stackG![i] += wf * g[i];
-                                _stackB![i] += wf * b[i];
-                                if (wbuf != null) wbuf[i] += wf;
-                                _countBuffer![i]++;
-                            }
-                        }
-                    }
-                } else {
-                    // Mono: accumulate the aligned CFA/mono frame (running
-                    // average), on the GPU when available, CPU otherwise.
+                // The frame is debayered, warped with the transform that aligned
+                // it (null = reference, no warp) and added to the accumulators
+                // a strip of rows at a time, see LiveStackStrips. Interpolation
+                // stays within a colour channel, so there is no CFA smear.
+                var pattern = _bayerPattern;
+                // Background + noise on the unwarped frame (the warp's empty
+                // border would bias them).
+                LiveStackFrameNorm.Stats? nst = null;
+                if (BackgroundNormalization || FrameWeighting) {
                     bool cfaMono = props.BayerPattern != BayerPatternEnum.None
                                    && props.BayerPattern != BayerPatternEnum.Auto;
-                    var nst = (BackgroundNormalization || FrameWeighting)
-                        ? LiveStackFrameNorm.ForMosaic(data, _width, _height, cfaMono) : null;
-                    double w = NoteFrameStats(nst, stars, isReference);
-                    if (BackgroundNormalization && nst != null && _refBackground is { } rb
-                            && rb.Length == nst.Background.Length && !isReference) {
-                        var offs = nst.Background.Select((v, k) => v - rb[k]).ToArray();
-                        if (offs.Any(o => Math.Abs(o) >= 0.5)) {
-                            // Never shift the camera's own buffer, which the
-                            // relay and the writer still hold.
-                            if (ReferenceEquals(alignedData, imageData.Data)) {
-                                EnsureScratch(ref _scratchNorm, alignedData.Length);
-                                Array.Copy(alignedData, _scratchNorm!, alignedData.Length);
-                                alignedData = _scratchNorm!;
-                            }
-                            LiveStackFrameNorm.SubtractMosaic(alignedData, _width, _height, offs);
-                        }
-                    }
-                    int accN = Math.Min(alignedData.Length, _stackBuffer!.Length);
-                    float wf = (float)w;
-                    if (SigmaRejection && _m2Buffer != null && _lumSumBuffer != null) {
-                        // Weighted frames: the Welford statistics run on their
-                        // own running sum, since _stackBuffer is a weighted one.
-                        for (int i = 0; i < accN; i++) {
-                            ushort v = alignedData[i];
-                            if (v == 0) continue;
-                            if (!KappaSigmaStack.Accept(_lumSumBuffer, _countBuffer!, _m2Buffer,
-                                    i, v, SigmaMinFrames, SigmaKappa)) {
-                                RejectedPixels++;
-                                continue;
-                            }
-                            _stackBuffer[i] += wf * v;
-                            if (_weightBuffer != null) _weightBuffer[i] += wf;
-                            KappaSigmaStack.Update(_lumSumBuffer, _countBuffer!, _m2Buffer, i, v);
-                        }
-                    } else if (_weightBuffer != null) {
-                        // Weighted running mean on the CPU (the GPU kernel adds
-                        // whole frames with a count, not a weight).
-                        var wb = _weightBuffer;
-                        var sb = _stackBuffer;
-                        var cb = _countBuffer!;
-                        var ad = alignedData;
-                        Parallel.For(0, accN / 65536 + 1, part => {
-                            int a = part * 65536, e = Math.Min(accN, a + 65536);
-                            for (int i = a; i < e; i++) {
-                                if (ad[i] == 0) continue;
-                                sb[i] += wf * ad[i];
-                                wb[i] += wf;
-                                cb[i]++;
-                            }
-                        });
-                    } else if (SigmaRejection && _m2Buffer != null) {
-                        // Kappa-sigma path: per-pixel Welford + reject before
-                        // folding in (no GPU kernel; runs on CPU).
-                        for (int i = 0; i < accN; i++) {
-                            if (alignedData[i] > 0 &&
-                                !KappaSigmaStack.Accumulate(_stackBuffer, _countBuffer!, _m2Buffer,
-                                    i, alignedData[i], SigmaMinFrames, SigmaKappa)) {
-                                RejectedPixels++;
-                            }
-                        }
-                    } else if (!_gpu.TryAccumulate(alignedData, _stackBuffer!, _countBuffer!, accN)) {
-                        for (int i = 0; i < accN; i++) {
-                            if (alignedData[i] > 0) {
-                                _stackBuffer[i] += alignedData[i];
-                                _countBuffer![i]++;
-                            }
-                        }
-                    }
+                    nst = _colorActive ? LiveStackFrameNorm.ForCfa(data, _width, _height, _bayerPattern)
+                                       : LiveStackFrameNorm.ForMosaic(data, _width, _height, cfaMono);
                 }
+                double w = NoteFrameStats(nst, stars, isReference);
+                double[]? offsets = null;
+                if (BackgroundNormalization && nst != null && !isReference
+                        && _refBackground is { } rb && rb.Length == nst.Background.Length)
+                    offsets = nst.Background.Select((v, k) => v - rb[k]).ToArray();
+
+                var frame = data;
+                var map = usedWarp != null ? FrameWarp.From(usedWarp)
+                    : usedTransform != null ? FrameWarp.From(usedTransform) : null;
+                // A mono plane can be warped whole on the GPU, which hands back
+                // a frame that is already on the reference grid. A mosaic can't.
+                if (_gpu.IsHardware && usedTransform != null && usedWarp == null
+                        && (pattern == BayerPatternEnum.None || pattern == BayerPatternEnum.Auto)
+                        && _gpu.TryWarpAffine(data, _width, _height, usedTransform, out var warped)) {
+                    frame = warped;
+                    map = null;
+                }
+                RejectedPixels += _strips.Integrate(frame, _width, _height, pattern, map, offsets, (float)w,
+                    SigmaRejection ? new LiveStackStrips.Rejection(SigmaMinFrames, SigmaKappa) : null,
+                    new LiveStackStrips.Accumulators(_stackBuffer, _stackR, _stackG, _stackB,
+                        _countBuffer!, _weightBuffer, _m2Buffer, _lumSumBuffer));
 
                 _frameCount++;
                 AlignmentFailuresInARow = 0;
@@ -1775,31 +1629,26 @@ public class LiveStackingService {
                 // 16-bit raw frame, three planes in one payload. The client
                 // stretches it and builds its histogram from it, exactly as it
                 // already does for a mono stack.
-                var rgbPixels = GetStackedResultRgb();
-                var rgbProps = new ImageProperties {
-                    Width = _width, Height = _height, BitDepth = props.BitDepth,
-                    Channels = 3,
-                    IsBayered = false,
-                    BayerPattern = BayerPatternEnum.None
-                };
-                var rgbImage = new BaseImageData(rgbPixels, rgbProps, imageData.MetaData);
                 // 16-bit RGB is roughly ten times the bytes of the JPEG this
                 // replaced, so the cap is not optional: a full-frame 4144x2822
                 // colour stack is 70 MB on the wire. PreviewMaxDim is the
                 // operator's existing Appearance "Preview quality" lever; the
                 // 0/native sentinel is deliberately NOT honoured here, because
                 // native means tens of megabytes per integrated frame over a
-                // field WiFi link. The full-resolution stack is still what the
-                // relay caches for annotate, plate solve and the preview
-                // endpoint — only the wire copy is reduced.
+                // field WiFi link. The full-resolution stack is built when
+                // annotate, plate solve or the broadcast asks the relay for it.
                 int rawDim = PreviewMaxDim <= 0
                     ? RawColorPreviewMaxDim
                     : Math.Clamp(PreviewMaxDim, 512, RawColorPreviewMaxDim);
                 _logger.LogInformation(
-                    "LIVE-TRACE   -> RelayRgbRawAsync kind=LiveStack ch=3 bayer=None rawDim={Dim} (client stretches and builds its own histogram)",
+                    "LIVE-TRACE   -> RelayColourStackAsync kind=LiveStack ch=3 bayer=None rawDim={Dim} (client stretches and builds its own histogram)",
                     rawDim);
-                await _relay.RelayRgbRawAsync(rgbImage, maxDim: rawDim,
-                                              kind: FrameKind.LiveStack, ct: ct);
+                var (previewPixels, pw, ph) = BuildColourPreview(rawDim);
+                var preview = new BaseImageData(previewPixels, new ImageProperties {
+                    Width = pw, Height = ph, BitDepth = props.BitDepth, Channels = 3,
+                    IsBayered = false, BayerPattern = BayerPatternEnum.None
+                }, imageData.MetaData);
+                await _relay.RelayColourStackAsync(preview, GetCurrentStackImage);
             } else {
                 // Stabilize the relayed Bayer pattern: a single frame whose
                 // CCD_CFA was momentarily empty (BayerPattern=None) must not
@@ -1874,7 +1723,26 @@ public class LiveStackingService {
             FrameSnr: LastFrameSnr, CumulativeSnr: CumulativeSnr));
         } finally {
             _isStacking = false;
+            ReleaseFrameGarbage();
         }
+    }
+
+    private long _allocatedAtLastCollect;
+
+    /// <summary>
+    /// Every frame leaves some buffers of its own size behind (the camera's
+    /// bytes, the decoded sub), and the runtime only collects them when it
+    /// thinks memory is short. On a 2 GB board that was too late: a stack with
+    /// 900 MB in use grew to all of the RAM within ten frames and the kernel
+    /// killed the process. So collect once <see cref="FrameGarbageBytes"/> has
+    /// been allocated since the last time: every frame on a small board, seldom
+    /// on a big one. It runs in the background, between two exposures.
+    /// </summary>
+    private void ReleaseFrameGarbage() {
+        long allocated = GC.GetTotalAllocatedBytes();
+        if (allocated - _allocatedAtLastCollect < FrameGarbageBytes(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)) return;
+        _allocatedAtLastCollect = allocated;
+        GC.Collect(2, GCCollectionMode.Forced, blocking: false);
     }
 
     // ===== Meridian-flip alignment helpers (Part B) ==============
@@ -1882,15 +1750,15 @@ public class LiveStackingService {
     // Callers hold _lock (these read _referenceStars / _width / _height).
 
     /// <summary>
-    /// Try to align <paramref name="data"/> onto the reference grid in both
-    /// orientations, probing <paramref name="flippedFirst"/> first. Returns
-    /// the warped pixels (reference orientation) or null if neither
-    /// orientation registers. <paramref name="usedFlipped"/> reports which
-    /// orientation won so the caller can track flip state.
+    /// Find the transform that puts a frame with these stars onto the reference
+    /// grid, in both orientations, probing <paramref name="flippedFirst"/>
+    /// first. Returns false if neither orientation registers.
+    /// <paramref name="usedFlipped"/> reports which orientation won so the
+    /// caller can track flip state.
     /// </summary>
-    private ushort[]? TryAlignOriented(List<DetectedStar> stars, ushort[] data,
-                                       bool flippedFirst, bool mayFlip, out bool usedFlipped,
-                                       out AffineTransform? used, out PolynomialWarp? warp) {
+    private bool TryAlignOriented(List<DetectedStar> stars,
+                                  bool flippedFirst, bool mayFlip, out bool usedFlipped,
+                                  out AffineTransform? used, out PolynomialWarp? warp) {
         usedFlipped = false;
         used = null;
         warp = null;
@@ -1969,7 +1837,7 @@ public class LiveStackingService {
                     _logger.LogDebug("Frame aligned (reference orientation): dx={Tx:F1} dy={Ty:F1}",
                         t.Tx, t.Ty);
                     warp = RefineWarp(stars, t);
-                    return Warp(data, t, warp);
+                    return true;
                 }
             } else {
                 // The composed transform takes the frame's own star positions
@@ -1983,10 +1851,10 @@ public class LiveStackingService {
                 _logger.LogDebug("Frame aligned (flipped): rotation {Deg:F2} deg, dx={Tx:F1} dy={Ty:F1}",
                     RotationDeg(composed), composed.Tx, composed.Ty);
                 warp = RefineWarp(stars, composed);
-                return Warp(data, composed, warp);
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
     /// <summary>
@@ -2070,9 +1938,6 @@ public class LiveStackingService {
         return d;
     }
 
-    /// <summary>Affine warp + bilinear resample, on the GPU when available
-    /// (<see cref="IGpuCompute"/>) and on the CPU otherwise. The CPU helper is
-    /// the canonical fallback whenever the GPU declines.</summary>
     /// <summary>Record the reference's background, noise and star signal on
     /// the reference frame, and return this frame's weight (1 for the
     /// reference, or with weighting off). Callers hold _lock.</summary>
@@ -2114,54 +1979,6 @@ public class LiveStackingService {
                 w.Pairs, w.RmsResidual);
         }
         return w;
-    }
-
-    private ushort[] Warp(ushort[] data, AffineTransform t, PolynomialWarp? warp = null) {
-        // A CFA mosaic must not be resampled as one image: bilinear blending
-        // mixes neighbours that are different colours, and the shift moves the
-        // pattern off phase. The client is then told to debayer the result, so
-        // frame #0 (identity, never warped) looked right and every frame after
-        // it degraded into grey with mosaic banding — the exact field report on
-        // the Q6A. Debayer, warp each plane, remosaic back onto the reference
-        // phase; interpolation then stays inside one colour channel.
-        //
-        // Only for the mono-CFA branch. When _colorActive the caller throws
-        // this result away and warps the planes itself from the original frame
-        // (see the _colorActive block in AddFrameAsync), so doing it here too
-        // would be three plane warps of pure waste.
-        if (!_colorActive
-                && _bayerPattern != BayerPatternEnum.None
-                && _bayerPattern != BayerPatternEnum.Auto) {
-            int pc = _width * _height;
-            EnsureScratch(ref _dbR, pc);
-            EnsureScratch(ref _dbG, pc);
-            EnsureScratch(ref _dbB, pc);
-            BayerDebayer.Bilinear(data, _width, _height, _bayerPattern, _dbR!, _dbG!, _dbB!);
-            EnsureScratch(ref _warpR, pc);
-            EnsureScratch(ref _warpG, pc);
-            EnsureScratch(ref _warpB, pc);
-            var wr = warp != null ? ImageResampler.ApplyWarp(_dbR!, _width, _height, warp, _warpR!)
-                                  : ImageResampler.ApplyTransform(_dbR!, _width, _height, t, _warpR!);
-            var wg = warp != null ? ImageResampler.ApplyWarp(_dbG!, _width, _height, warp, _warpG!)
-                                  : ImageResampler.ApplyTransform(_dbG!, _width, _height, t, _warpG!);
-            var wb = warp != null ? ImageResampler.ApplyWarp(_dbB!, _width, _height, warp, _warpB!)
-                                  : ImageResampler.ApplyTransform(_dbB!, _width, _height, t, _warpB!);
-            EnsureScratch(ref _warpMono, pc);
-            return BayerDebayer.Remosaic(wr, wg, wb, _width, _height, _bayerPattern, _warpMono!);
-        }
-        if (warp != null) {
-            // No GPU kernel for the quadratic; the CPU path is the same
-            // bilinear sampling.
-            EnsureScratch(ref _warpMono, _width * _height);
-            return ImageResampler.ApplyWarp(data, _width, _height, warp, _warpMono!);
-        }
-        if (_gpu.TryWarpAffine(data, _width, _height, t, out var warped)) return warped;
-        // MEMOPT: the CPU-warped mono frame is only accumulated, never
-        // retained, so it reuses one session scratch instead of a fresh
-        // ~18 MB LOH array per frame. (The GPU path keeps its own output
-        // buffer — changing IGpuCompute isn't worth it for that branch.)
-        EnsureScratch(ref _warpMono, _width * _height);
-        return ImageResampler.ApplyTransform(data, _width, _height, t, _warpMono!);
     }
 
     /// <summary>A predicted alignment may move the frame centre at most this
@@ -2279,73 +2096,38 @@ public class LiveStackingService {
     /// reflects the actual sub length being shot.</summary>
     public double AverageExposureSec { get; set; } = 1.0;
 
-    private double ComputeFrameSnr(ushort[] data) {
-        // BENCH-PERF: delegate to the shared ImageStatistics path, which
-        // now computes median + MAD via parallel partition-local
-        // histograms (no per-frame deviations[] allocation). This used to
-        // be hand-inlined here with two serial full-frame histogram
-        // passes; the shared helper is identical numerically and runs
-        // multi-core, which matters because it fires on every frame.
-        if (data == null || data.Length == 0) return 0;
-        return ImageStatistics.ComputeBackgroundSnrFromData(data);
-    }
-
     private double ComputeCumulativeSnrFromAccumulator() {
-        // Reconstruct the current running-mean stack from _stackBuffer /
-        // _countBuffer, then run the same background-SNR path used per
-        // frame so the two numbers are comparable.
-        //
-        // BENCH-PERF: the reconstruction is parallelized and the heavy
-        // SNR computation now runs OUTSIDE _lock. Previously the whole
-        // ~40 ms (Pi 4) reconstruct+SNR ran while holding _lock, which
-        // serialized it against the next frame's accumulate. Now the lock
-        // is held only for the parallel reconstruction; the three SNR
-        // passes happen on the local snapshot with the lock released.
-        // MEMOPT: reconstruct into session scratch (frames are strictly
-        // sequential through AddFrameAsync, so the scratch is never read
-        // and rewritten concurrently). Cells with no coverage are zeroed
-        // explicitly — the scratch carries the previous frame's values.
-        ushort[] stacked;
+        // The same background-SNR measure used per frame, over the running
+        // mean, so the two numbers are comparable. It only needs the histogram
+        // of the mean's values (the Rec.601 luminance in colour), so the mean
+        // is never built. The lock is held for the counting alone.
+        var histogram = new int[65536];
         lock (_lock) {
             if (_countBuffer == null) return 0;
-            var n = _countBuffer.Length;
+            float[]? r = _stackR, g = _stackG, b = _stackB, mono = _stackBuffer, wb = _weightBuffer;
             var cb = _countBuffer;
-            // The mean's denominator: the summed weights when frames are
-            // weighted, the frame count otherwise.
-            var wbs = _weightBuffer;
-            EnsureScratch(ref _scratchSnr, n);
-            stacked = _scratchSnr!;
-            if (_colorActive && _stackR != null && _stackG != null && _stackB != null) {
-                // Colour: the mono accumulator doesn't exist; reconstruct the
-                // Rec.601 luminance of the running mean. (Before MEMOPT this
-                // path read the never-written mono buffer and reported the SNR
-                // of an all-zero image, so colour sessions always showed
-                // cumulative SNR 0 — reconstructing luminance fixes that.)
-                var r = _stackR; var g = _stackG; var b = _stackB;
-                Parallel.ForEach(Partitioner.Create(0, n), range => {
+            bool colour = _colorActive && r != null && g != null && b != null;
+            if (!colour && mono == null) return 0;
+            var gate = new object();
+            Parallel.ForEach(Partitioner.Create(0, cb.Length), ImageStatistics.RentClearedHistogram,
+                (range, _, bins) => {
                     for (int i = range.Item1; i < range.Item2; i++) {
-                        float c = wbs != null ? wbs[i] : cb[i];
-                        stacked[i] = c > 0
-                            ? (ushort)Math.Clamp(
-                                (0.299 * r[i] + 0.587 * g[i] + 0.114 * b[i]) / c, 0, 65535)
-                            : (ushort)0;
+                        // The mean's denominator: the summed weights when frames
+                        // are weighted, the frame count otherwise.
+                        float c = wb != null ? wb[i] : cb[i];
+                        int v = c <= 0 ? 0
+                            : colour ? (ushort)Math.Clamp((0.299 * r![i] + 0.587 * g![i] + 0.114 * b![i]) / c, 0, 65535)
+                            : (ushort)Math.Clamp(mono![i] / c, 0, 65535);
+                        bins[v]++;
                     }
+                    return bins;
+                },
+                bins => {
+                    lock (gate) { for (int v = 0; v < 65536; v++) histogram[v] += bins[v]; }
+                    System.Buffers.ArrayPool<int>.Shared.Return(bins);
                 });
-            } else if (_stackBuffer != null) {
-                var sb = _stackBuffer;
-                Parallel.ForEach(Partitioner.Create(0, n), range => {
-                    for (int i = range.Item1; i < range.Item2; i++) {
-                        float d = wbs != null ? wbs[i] : cb[i];
-                        stacked[i] = d > 0
-                            ? (ushort)Math.Clamp(sb[i] / d, 0, 65535)
-                            : (ushort)0;
-                    }
-                });
-            } else {
-                return 0;
-            }
         }
-        return ComputeFrameSnr(stacked);
+        return ImageStatistics.ComputeBackgroundSnrFromHistogram(histogram);
     }
 
     private void RecordQualitySample(int frame, double medianHfr, int starCount) {
@@ -2397,16 +2179,56 @@ public class LiveStackingService {
             if (_stackR == null || _stackG == null || _stackB == null) return [];
             int n = _stackR.Length;
             var result = new ushort[n * 3];
+            float[] r = _stackR, g = _stackG, b = _stackB;
             var wb = _weightBuffer;
-            for (int i = 0; i < n; i++) {
-                float c = wb != null ? wb[i] : _countBuffer![i];
-                if (_countBuffer![i] > 0 && c > 0) {
-                    result[i]         = (ushort)Math.Clamp(_stackR[i] / c, 0, 65535);
-                    result[n + i]     = (ushort)Math.Clamp(_stackG[i] / c, 0, 65535);
-                    result[2 * n + i] = (ushort)Math.Clamp(_stackB[i] / c, 0, 65535);
+            var cb = _countBuffer!;
+            Parallel.ForEach(Partitioner.Create(0, n), range => {
+                for (int i = range.Item1; i < range.Item2; i++) {
+                    float c = wb != null ? wb[i] : cb[i];
+                    if (cb[i] <= 0 || c <= 0) continue;
+                    result[i]         = (ushort)Math.Clamp(r[i] / c, 0, 65535);
+                    result[n + i]     = (ushort)Math.Clamp(g[i] / c, 0, 65535);
+                    result[2 * n + i] = (ushort)Math.Clamp(b[i] / c, 0, 65535);
                 }
-            }
+            });
             return result;
+        }
+    }
+
+    /// <summary>
+    /// The colour stack box-averaged to about <paramref name="maxDim"/> on its
+    /// longest side: what <see cref="Studio.FitsThumbnailer.DownsampleForPreview"/>
+    /// gives for <see cref="GetStackedResultRgb"/>, straight from the
+    /// accumulators. The full-size copy was 150 MB per frame at 26 MP.
+    /// </summary>
+    internal (ushort[] Pixels, int Width, int Height) BuildColourPreview(int maxDim) {
+        lock (_lock) {
+            if (_stackR == null || _stackG == null || _stackB == null) return ([], 0, 0);
+            int width = _width, height = _height;
+            int f = maxDim > 0 ? Math.Max(1, Math.Max(width, height) / maxDim) : 1;
+            int dw = (width + f - 1) / f, dh = (height + f - 1) / f;
+            var dst = new ushort[dw * dh * 3];
+            var planes = new[] { _stackR, _stackG, _stackB };
+            var wb = _weightBuffer;
+            var cb = _countBuffer!;
+            Parallel.For(0, dh, by => {
+                int y0 = by * f, y1 = Math.Min(y0 + f, height);
+                for (int bx = 0; bx < dw; bx++) {
+                    int x0 = bx * f, x1 = Math.Min(x0 + f, width);
+                    uint n = (uint)((y1 - y0) * (x1 - x0));
+                    for (int p = 0; p < 3; p++) {
+                        var plane = planes[p];
+                        uint sum = 0;
+                        for (int y = y0; y < y1; y++)
+                            for (int i = y * width + x0, e = y * width + x1; i < e; i++) {
+                                float c = wb != null ? wb[i] : cb[i];
+                                if (cb[i] > 0 && c > 0) sum += (ushort)Math.Clamp(plane[i] / c, 0, 65535);
+                            }
+                        dst[p * dw * dh + by * dw + bx] = (ushort)(sum / n);
+                    }
+                }
+            });
+            return (dst, dw, dh);
         }
     }
 

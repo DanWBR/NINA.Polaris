@@ -154,13 +154,17 @@ image) and integrates in colour by default.
 
 ## Stacking resolution and memory {#sec-stacking-resolution}
 
-Live stacking is the most memory-hungry thing Polaris does, because
-every per-pixel buffer of the session exists at once: the frame count,
-the R/G/B accumulators, the variance terms, and the scratch planes used
-for debayer and alignment. That comes to roughly 38 bytes per pixel in
-colour and 30 in mono. On a 26 MP sensor those 38 bytes per pixel are
-the difference between a session that runs all night and a host that
-gets killed at 3 a.m.
+Live stacking is the most memory-hungry thing Polaris does, because the
+running stack stays in memory for the whole session: for every pixel, how
+many frames it has, the sums of its red, green and blue, their weights,
+and the statistics that outlier rejection uses. That is 28 bytes per
+pixel in colour, 700 MB on a 26 MP sensor.
+
+The rest of the work is done in strips. Polaris debayers (turns the
+sensor's colour mosaic into a colour image), aligns and adds each frame a
+few dozen rows at a time, so it never needs a second set of full-size
+colour planes. The result is the same, pixel for pixel, as when it works
+on the whole frame at once.
 
 **Stacking resolution** (in the sidebar, just under the Bin buttons)
 decides how much the frame is reduced *before* it enters the stack:
@@ -179,39 +183,36 @@ This setting reduces **only the live view**. Frames saved to disk are
 always written at full sensor resolution, so the subs you keep for
 later processing are never degraded by a choice made here.
 
-### What it actually saves
+### What it takes
 
-Measured on an OrangePi 5 Pro (4 GB) with an 11.7 MP OSC camera, total
-resident memory of the Polaris process during a live-stack session:
+Peak memory of the whole Polaris process while stacking subs of an
+ASI2600MC Pro, or an 11.7 MP crop of them, with a browser connected and
+every sub saved. Measured in Linux virtual machines with 2 and 4 GB of
+RAM; "ran out" means the system killed the process.
 
-| Stacking resolution | Total RSS | Cost of the stack itself |
+| Camera and stacking resolution | 2 GB | 4 GB |
 |---|---|---|
-| 1:1 Full | 903 MB | ~530 MB |
-| 1:2 Half | 450 MB | ~80 MB |
-| 1:4 Quarter | 400 MB | ~30 MB |
+| 11.7 MP colour, 1:1 Full | 1.06 GB | 1.14 GB |
+| 26 MP colour, 1:2 Half | 1.09 GB | 1.36 GB |
+| 26 MP colour, 1:1 Full | 1.60 GB | 1.81 GB |
+| 11.7 MP mono, 1:1 Full | 1.16 GB | |
+| 26 MP mono, 1:2 Half | 1.16 GB | |
+| 26 MP mono, 1:1 Full | 1.77 GB | |
 
-The important number is the one that does *not* move: about **370 MB**
-of that total is the host itself (the .NET runtime, the camera and mount
-drivers, catalog caches, preview buffers). No stacking resolution can
-reduce it. Only the second column responds to this setting.
+Two things follow from these numbers:
 
-Two things follow from that, and both are practical:
+**Auto picks 1:1 more often than you might expect.** On a 2 GB board, it
+stacks cameras of up to about 12 MP at full resolution, and a 26 MP
+camera at 1:2. On a 4 GB board, 26 MP cameras stack at full resolution.
 
-**1:4 is rarely worth it.** It saves about 50 MB over 1:2 while throwing
-away four times the resolution. Reach for it only when 1:2 genuinely
-does not fit, which is what Auto already decides for you. If you are
-choosing by hand, 1:2 is almost always the better trade.
+**1:1 with a 26 MP camera isn't offered on 2 GB**, although it ran in the
+test, because it would leave less than 400 MB for the operating system, the
+camera and mount drivers and the plate solver together.
 
-**Judge a board by the second column, not the first.** A 4 GB board runs
-11 MP at 1:1 with room to spare. A 1 GB board cannot, but it is not the
-stacking that fails first: the fixed floor already consumes a third of
-its RAM. On boards in the 1 to 2 GB range, let Auto choose, and expect
-it to land on 1:2.
-
-These figures scale with pixel count, not with sensor size in
-millimetres. A 26 MP camera costs roughly 2.2 times the 11.7 MP numbers
-in the second column, which is why a big OSC can fail to fit 1:1 even on
-a board where a guide-class sensor fits trivially.
+The part of the memory that belongs to the subs doesn't change with this
+setting, because each sub arrives and is corrected at the sensor's full
+size. That is why 1:4 saves little over 1:2. Calibration masters add
+6 bytes per sensor pixel, which Auto takes into account.
 
 ## The stats bar
 

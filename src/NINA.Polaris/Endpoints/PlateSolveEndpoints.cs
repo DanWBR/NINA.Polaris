@@ -326,13 +326,14 @@ public static class PlateSolveEndpoints {
             //
             // LastFullResolutionFrame is null unless reduction is in force, so
             // at 1:1 (and with no live stack at all) this changes nothing.
-            var image = liveStack.LastFullResolutionFrame ?? relay.LatestImageData;
+            var sub = liveStack.LastFullResolutionFrame;
+            var image = sub ?? relay.LatestImageData;
             if (image == null) {
                 return Results.BadRequest(new {
                     error = "No image available; capture a frame first."
                 });
             }
-            if (!ReferenceEquals(image, relay.LatestImageData)) {
+            if (sub != null) {
                 logger.LogInformation(
                     "PREVIEW plate solve: using the {W}x{H} sub instead of the reduced live stack",
                     image.Properties.Width, image.Properties.Height);
@@ -379,11 +380,14 @@ public static class PlateSolveEndpoints {
 
                 var options = new PlateSolveOptions {
                     CaptureContext = CaptureWcsContext.Create(equip, profiles, image,
-                        ReferenceEquals(image, relay.LatestImageData) && relay.ActiveVerticalFlip()),
+                        sub == null && relay.ActiveVerticalFlip()),
                     HintRa = hintRa,
                     HintDec = hintDec,
                     SearchRadiusDeg = request?.SearchRadiusDeg ?? profiles.Active.PlateSolveSearchRadiusDeg
                 };
+                // The solver works from the file. The full colour stack is built
+                // for this call, so don't hold it while the solver runs.
+                image = null;
                 PlateSolveHints.Apply(options, geom);
                 if (geom.FovDeg > 0) {
                     logger.LogInformation(
@@ -593,6 +597,7 @@ public static class PlateSolveEndpoints {
                     HintRa = hintRa, HintDec = hintDec,
                     SearchRadiusDeg = request?.SearchRadiusDeg ?? profiles.Active.PlateSolveSearchRadiusDeg
                 };
+                image = null;   // as in solve-latest
                 PlateSolveHints.Apply(options, geom);
                 progress.Begin("ANNOTATE", ct);
                 PlateSolveResult result;

@@ -89,47 +89,70 @@ public static class BayerDebayer {
         // On WASM (single-threaded mono) it degrades to sequential.
         int[] block = ColorBlockFor(pattern);
 
-        Parallel.For(0, height, y => {
-            int yp = y & 1;
-            int rowBase = yp << 1;
-            for (int x = 0; x < width; x++) {
-                int idx = y * width + x;
-                int xp = x & 1;
-                int colour = block[rowBase + xp];
-                ushort raw = cfa[idx];
-
-                switch (colour) {
-                    case 0:  // R location
-                        r[idx] = raw;
-                        g[idx] = AvgN4(cfa, x, y, width, height);   // greens at N/E/S/W
-                        b[idx] = AvgDiag4(cfa, x, y, width, height); // blues at diagonals
-                        break;
-                    case 1:  // G location, interpolate R + B from
-                             // horizontal/vertical neighbours depending
-                             // on which row we're on.
-                        g[idx] = raw;
-                        // The other-parity column on this row carries R or
-                        // B; if it is R, reds are horizontal from here.
-                        if (block[rowBase + (xp ^ 1)] == 0) {
-                            // Reds on the same row (left/right), blues
-                            // above/below.
-                            r[idx] = AvgH(cfa, x, y, width);
-                            b[idx] = AvgV(cfa, x, y, width, height);
-                        } else {
-                            r[idx] = AvgV(cfa, x, y, width, height);
-                            b[idx] = AvgH(cfa, x, y, width);
-                        }
-                        break;
-                    case 2:  // B location
-                        b[idx] = raw;
-                        g[idx] = AvgN4(cfa, x, y, width, height);
-                        r[idx] = AvgDiag4(cfa, x, y, width, height);
-                        break;
-                }
-            }
-        });
+        Parallel.For(0, height, y => Row(cfa, width, height, block, y, r, g, b, y * width));
 
         return new Channels(r, g, b);
+    }
+
+    /// <summary>
+    /// Debayer only rows <paramref name="firstRow"/> (included) to
+    /// <paramref name="endRow"/> (excluded). <paramref name="cfa"/> is the whole
+    /// mosaic; the output buffers start at <paramref name="firstRow"/>, so they
+    /// need width * (endRow - firstRow) elements. The pixels are the ones
+    /// <see cref="Bilinear(ushort[], int, int, BayerPatternEnum)"/> gives for
+    /// those rows. Runs on the calling thread.
+    /// </summary>
+    public static void BilinearRows(ushort[] cfa, int width, int height, BayerPatternEnum pattern,
+            int firstRow, int endRow, ushort[] r, ushort[] g, ushort[] b) {
+        int[] block = ColorBlockFor(pattern);
+        for (int y = firstRow; y < endRow; y++)
+            Row(cfa, width, height, block, y, r, g, b, (y - firstRow) * width);
+    }
+
+    /// <summary>The colour each site of the 2x2 cell records, indexed
+    /// <c>(y&amp;1)*2 + (x&amp;1)</c>: 0 = R, 1 = G, 2 = B.</summary>
+    public static int[] SiteColours(BayerPatternEnum pattern) => ColorBlockFor(pattern);
+
+    // One debayered row, written at destOffset.
+    private static void Row(ushort[] cfa, int width, int height, int[] block, int y,
+            ushort[] r, ushort[] g, ushort[] b, int destOffset) {
+        int yp = y & 1;
+        int rowBase = yp << 1;
+        for (int x = 0; x < width; x++) {
+            int src = y * width + x, idx = destOffset + x;
+            int xp = x & 1;
+            int colour = block[rowBase + xp];
+            ushort raw = cfa[src];
+
+            switch (colour) {
+                case 0:  // R location
+                    r[idx] = raw;
+                    g[idx] = AvgN4(cfa, x, y, width, height);   // greens at N/E/S/W
+                    b[idx] = AvgDiag4(cfa, x, y, width, height); // blues at diagonals
+                    break;
+                case 1:  // G location, interpolate R + B from
+                         // horizontal/vertical neighbours depending
+                         // on which row we're on.
+                    g[idx] = raw;
+                    // The other-parity column on this row carries R or
+                    // B; if it is R, reds are horizontal from here.
+                    if (block[rowBase + (xp ^ 1)] == 0) {
+                        // Reds on the same row (left/right), blues
+                        // above/below.
+                        r[idx] = AvgH(cfa, x, y, width);
+                        b[idx] = AvgV(cfa, x, y, width, height);
+                    } else {
+                        r[idx] = AvgV(cfa, x, y, width, height);
+                        b[idx] = AvgH(cfa, x, y, width);
+                    }
+                    break;
+                case 2:  // B location
+                    b[idx] = raw;
+                    g[idx] = AvgN4(cfa, x, y, width, height);
+                    r[idx] = AvgDiag4(cfa, x, y, width, height);
+                    break;
+            }
+        }
     }
 
     /// <summary>

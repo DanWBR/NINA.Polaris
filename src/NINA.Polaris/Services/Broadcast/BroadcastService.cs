@@ -466,17 +466,14 @@ public sealed class BroadcastService : IDisposable {
     /// drawn, so the picture holds instead of going black between subs.</para>
     /// </summary>
     private SKBitmap? CurrentPicture() {
-        IImageData? source;
-        string kind;
-        lock (_lock) { source = _streamFrame; }
-        if (source != null && _stream.IsRunning) {
-            kind = "videoStream";
-        } else {
-            source = _relay.LatestImageData;
-            kind = "latestImage";
-        }
+        IImageData? stream;
+        lock (_lock) { stream = _streamFrame; }
+        bool live = stream != null && _stream.IsRunning;
+        string kind = live ? "videoStream" : "latestImage";
+        // The key, not the image: the colour stack is built when it is read.
+        object? key = live ? stream : _relay.LatestImageKey;
 
-        if (source == null) {
+        if (key == null) {
             lock (_lock) {
                 _frameSource = _decoded != null ? "repeated" : "none";
                 return _decoded;
@@ -484,7 +481,7 @@ public sealed class BroadcastService : IDisposable {
         }
 
         lock (_lock) {
-            if (ReferenceEquals(source, _decodedFrom) && _decoded != null) {
+            if (ReferenceEquals(key, _decodedFrom) && _decoded != null) {
                 // Same picture as last tick, which at 2 fps and a 120 second
                 // sub is 239 ticks out of 240. Decoding it again every time
                 // would be the most expensive thing the broadcast does.
@@ -495,8 +492,11 @@ public sealed class BroadcastService : IDisposable {
 
         SKBitmap? decoded = null;
         try {
-            var jpeg = FitsThumbnailer.RenderJpegFromImageData(source, maxDim: 1920, quality: 88);
-            decoded = SKBitmap.Decode(jpeg);
+            var source = live ? stream : _relay.LatestImageData;
+            if (source != null) {
+                var jpeg = FitsThumbnailer.RenderJpegFromImageData(source, maxDim: 1920, quality: 88);
+                decoded = SKBitmap.Decode(jpeg);
+            }
         } catch (Exception ex) {
             _logger.LogDebug(ex, "Could not render the broadcast picture");
         }
@@ -507,7 +507,7 @@ public sealed class BroadcastService : IDisposable {
         lock (_lock) {
             _decoded?.Dispose();
             _decoded = decoded;
-            _decodedFrom = source;
+            _decodedFrom = key;
             _frameSource = kind;
             return _decoded;
         }

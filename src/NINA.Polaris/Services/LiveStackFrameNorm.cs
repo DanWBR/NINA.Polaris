@@ -68,6 +68,32 @@ public static class LiveStackFrameNorm {
         return new Stats(bg, noise);
     }
 
+    /// <summary>What <see cref="ForPlanes"/> gives for the planes debayered from
+    /// this mosaic, without building them: only the sampled rows are
+    /// debayered.</summary>
+    public static Stats ForCfa(ushort[] cfa, int width, int height, BayerPatternEnum pattern) {
+        var pool = System.Buffers.ArrayPool<ushort>.Shared;
+        var row = new[] { pool.Rent(width), pool.Rent(width), pool.Rent(width) };
+        var buf = new[] { Rent(width, height, 1), Rent(width, height, 1), Rent(width, height, 1) };
+        try {
+            var n = new int[3];
+            for (int y = 0; y < height; y += Stride) {
+                BayerDebayer.BilinearRows(cfa, width, height, pattern, y, y + 1, row[0], row[1], row[2]);
+                for (int p = 0; p < 3; p++)
+                    for (int x = 0; x < width; x += Stride) {
+                        ushort v = row[p][x];
+                        if (v != 0 && n[p] < buf[p].Length) buf[p][n[p]++] = v;
+                    }
+            }
+            var bg = new double[3];
+            for (int p = 0; p < 3; p++) bg[p] = MedianInPlace(buf[p], n[p]);
+            return new Stats(bg, MadInPlace(buf[1], n[1], bg[1]) * 1.4826);
+        } finally {
+            foreach (var r in row) pool.Return(r);
+            foreach (var b in buf) System.Buffers.ArrayPool<float>.Shared.Return(b);
+        }
+    }
+
     /// <summary>Stats of a mono frame, or of a CFA mosaic per site (index
     /// <c>(y&amp;1)*2 + (x&amp;1)</c>). Noise is the median of the sites'.</summary>
     public static Stats ForMosaic(ushort[] data, int width, int height, bool cfa) {
@@ -112,6 +138,22 @@ public static class LiveStackFrameNorm {
             w *= t * t;
         }
         return double.IsFinite(w) ? Math.Clamp(w, MinWeight, MaxWeight) : 1;
+    }
+
+    /// <summary><see cref="Subtract"/> for one row, on the calling thread.</summary>
+    public static void SubtractRow(Span<ushort> row, double offset) {
+        if (Math.Abs(offset) < 0.5) return;
+        for (int i = 0; i < row.Length; i++)
+            if (row[i] != 0) row[i] = (ushort)Math.Clamp(row[i] - offset, 1, 65535);
+    }
+
+    /// <summary><see cref="SubtractMosaic"/> for row <paramref name="y"/> of the
+    /// mosaic, on the calling thread. The caller has checked that the four
+    /// offsets are worth applying.</summary>
+    public static void SubtractMosaicRow(Span<ushort> row, int y, double[] offsets) {
+        double o0 = offsets[(y & 1) * 2], o1 = offsets[(y & 1) * 2 + 1];
+        for (int x = 0; x < row.Length; x++)
+            if (row[x] != 0) row[x] = (ushort)Math.Clamp(row[x] - ((x & 1) == 0 ? o0 : o1), 1, 65535);
     }
 
     /// <summary>Shift a plane's background by <paramref name="offset"/>
