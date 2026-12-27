@@ -34,10 +34,17 @@ namespace NINA.Polaris.Services;
 /// </summary>
 internal sealed class LiveStackStrips {
     /// <summary>The stack's running sums, one value per pixel in each array.
-    /// Colour sessions have R, G and B; mono sessions have Mono.</summary>
+    /// Colour sessions have R, G and B; mono sessions have Mono. The mean is the
+    /// sum over Weight, or over Count when frames aren't weighted; Count is the
+    /// samples taken, and M2 their spread, for rejection.</summary>
     internal readonly record struct Accumulators(
         float[]? Mono, float[]? R, float[]? G, float[]? B,
-        int[] Count, float[]? Weight, float[]? M2, float[]? LumSum);
+        ushort[] Count, float[]? Weight, float[]? M2);
+
+    // A pixel that took this many samples is done: the count can't go higher,
+    // and without weights it is the mean's denominator. It is 18 hours of 1 s
+    // subs.
+    internal const ushort MaxSamples = ushort.MaxValue;
 
     /// <summary>Per-pixel outlier rejection, or null to accept every sample.</summary>
     internal readonly record struct Rejection(int MinFrames, double Kappa);
@@ -166,23 +173,27 @@ internal sealed class LiveStackStrips {
                                      float weight, Rejection? rejection, Accumulators acc) {
         long rejected = 0;
         float[] sr = acc.R!, sg = acc.G!, sb = acc.B!;
+        var count = acc.Count;
         var wb = acc.Weight;
-        bool rej = rejection != null && acc.M2 != null && acc.LumSum != null;
+        var m2 = rejection != null ? acc.M2 : null;
+        var (minFrames, kappa) = rejection ?? default;
         for (int x = 0, i = offset; x < width; x++, i++) {
             if (r[x] == 0 && g[x] == 0 && b[x] == 0) continue;
-            if (rej) {
+            int n = count[i];
+            if (n == MaxSamples) continue;
+            if (m2 != null) {
                 // Reject on luminance: an outlier in brightness (cosmic ray, hot
                 // pixel) drops the whole RGB triple, so the colour balance holds.
                 double lum = 0.299 * r[x] + 0.587 * g[x] + 0.114 * b[x];
-                if (!KappaSigmaStack.Accept(acc.LumSum!, acc.Count, acc.M2!, i, lum,
-                        rejection!.Value.MinFrames, rejection.Value.Kappa)) {
+                double mean = n == 0 ? 0
+                    : (0.299 * sr[i] + 0.587 * sg[i] + 0.114 * sb[i]) / (wb != null ? wb[i] : n);
+                if (!KappaSigmaStack.Accept(mean, n, m2[i], lum, minFrames, kappa)) {
                     rejected++;
                     continue;
                 }
-                KappaSigmaStack.Update(acc.LumSum!, acc.Count, acc.M2!, i, lum);
-            } else {
-                acc.Count[i]++;
+                m2[i] = KappaSigmaStack.Grow(m2[i], n, mean, lum);
             }
+            count[i] = (ushort)(n + 1);
             sr[i] += weight * r[x];
             sg[i] += weight * g[x];
             sb[i] += weight * b[x];
@@ -194,29 +205,26 @@ internal sealed class LiveStackStrips {
     private static long AddMonoRow(ushort[] row, int offset, int width, float weight,
                                    Rejection? rejection, Accumulators acc) {
         long rejected = 0;
-        var sum = acc.Mono!;
+        var sums = acc.Mono!;
+        var count = acc.Count;
         var wb = acc.Weight;
-        bool rej = rejection != null && acc.M2 != null;
+        var m2 = rejection != null ? acc.M2 : null;
+        var (minFrames, kappa) = rejection ?? default;
         for (int x = 0, i = offset; x < width; x++, i++) {
             ushort v = row[x];
             if (v == 0) continue;
-            if (rej && acc.LumSum == null) {
-                // Unweighted: the stack itself is the statistics' running sum.
-                if (!KappaSigmaStack.Accumulate(sum, acc.Count, acc.M2!, i, v,
-                        rejection!.Value.MinFrames, rejection.Value.Kappa)) rejected++;
-                continue;
-            }
-            if (rej) {
-                if (!KappaSigmaStack.Accept(acc.LumSum!, acc.Count, acc.M2!, i, v,
-                        rejection!.Value.MinFrames, rejection.Value.Kappa)) {
+            int n = count[i];
+            if (n == MaxSamples) continue;
+            if (m2 != null) {
+                double mean = n == 0 ? 0 : sums[i] / (double)(wb != null ? wb[i] : n);
+                if (!KappaSigmaStack.Accept(mean, n, m2[i], v, minFrames, kappa)) {
                     rejected++;
                     continue;
                 }
-                KappaSigmaStack.Update(acc.LumSum!, acc.Count, acc.M2!, i, v);
-            } else {
-                acc.Count[i]++;
+                m2[i] = KappaSigmaStack.Grow(m2[i], n, mean, v);
             }
-            sum[i] += weight * v;
+            count[i] = (ushort)(n + 1);
+            sums[i] += weight * v;
             if (wb != null) wb[i] += weight;
         }
         return rejected;

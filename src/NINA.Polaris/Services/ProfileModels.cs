@@ -1341,8 +1341,8 @@ public class EquipmentProfile {
     /// the largest resolution whose working set fits the host's RAM, and the
     /// moment the operator selects a value it sticks.
     ///
-    /// <para>The stack's accumulators scale with this: 28 bytes per pixel in
-    /// colour, so an 11.7 MP OSC frame needs 310 MB at 1:1 and 80 MB at 1:2 (see
+    /// <para>The stack's accumulators scale with this: 22 bytes per pixel in
+    /// colour, so an 11.7 MP OSC frame needs 250 MB at 1:1 and 60 MB at 1:2 (see
     /// <c>LiveStackingService.EstimateStackBytes</c>). Only the EAA PREVIEW is
     /// reduced, the subs written to disk are always full resolution.</para></summary>
     public int LiveStackBinning { get; set; } = 0;

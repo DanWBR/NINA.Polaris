@@ -65,7 +65,7 @@ public class LiveStackingService {
     private readonly object _lock = new();
 
     private float[]? _stackBuffer;
-    private int[]? _countBuffer;
+    private ushort[]? _countBuffer;
     // Colour (OSC) accumulators, used only when ColorStacking is on AND
     // the session is Bayered. Each is a full-resolution plane; the running
     // mean divides by _countBuffer (shared, coverage is per-pixel). When
@@ -279,11 +279,9 @@ public class LiveStackingService {
     private AffineTransform? _lastAlignedFlipped;
 
     // Welford M2 (sum of squared deviations) per pixel, allocated only while
-    // SigmaRejection is on. Mono uses _stackBuffer as the running sum; colour
-    // keeps a separate luminance running sum (_lumSumBuffer) since the three
-    // channel accumulators aren't a luminance.
+    // SigmaRejection is on. The mean it goes with is the stack's own (its
+    // luminance in colour), see KappaSigmaStack.
     private float[]? _m2Buffer;
-    private float[]? _lumSumBuffer;
 
     // MEMOPT: session-scoped scratch buffers for the per-frame transients
     // that never leave AddFrameAsync (calibrated frame, debayered planes,
@@ -355,13 +353,14 @@ public class LiveStackingService {
                    rig?.LiveStackPreProcessing?.CalibrationEnabled ?? false);
     }
 
-    /// <summary>Bytes per pixel of the STACK: the accumulators (4 for the frame
-    /// count, 4 per channel, 8 for the rejection statistics, 4 for the weights),
-    /// and in mono 12 more for the stacked image that goes to the clients at
-    /// full size, the one before it, and its compressed copy. The colour
+    /// <summary>Bytes per pixel of the STACK: the accumulators (2 for the frame
+    /// count, 4 per channel, 4 for the rejection statistics, 4 for the weights),
+    /// and in mono 16 more for the stacked image that goes to the clients at
+    /// full size, the ones before it that are waiting to be collected, and its
+    /// compressed copy. The colour
     /// preview is reduced before it is sent, so it costs next to nothing.</summary>
     internal static long StackBytesPerPixel(bool colour, StackCostOptions o) =>
-        (colour ? 16 : 8 + 12) + (o.Rejection ? 8 : 0) + (o.Weighting ? 4 : 0);
+        (colour ? 14 : 6 + 16) + (o.Rejection ? 4 : 0) + (o.Weighting ? 4 : 0);
 
     /// <summary>Bytes per pixel of the SENSOR, whatever the stacking resolution:
     /// the sub as it arrives and decoded, the copy that is corrected, and the
@@ -385,7 +384,7 @@ public class LiveStackingService {
     ///
     /// <para>Fitted to the whole server stacking 26 MP and 11.7 MP frames of an
     /// ASI2600MC Pro, colour and mono, at 1:1 and 1:2, in Linux virtual machines
-    /// with 2 and 4 GB (2026-12-27). Every one of the nine peaks is within 7% of
+    /// with 2 and 4 GB (2026-12-27). Every one of the nine peaks is within 8% of
     /// it; StackMemoryEstimateTests has them.</para></summary>
     internal static long EstimateStackBytes(long sensorPixels, int bin, bool colour, long totalRamBytes,
                                             StackCostOptions options) {
@@ -932,7 +931,6 @@ public class LiveStackingService {
             _stackG = null;
             _stackB = null;
             _m2Buffer = null;
-            _lumSumBuffer = null;
             _weightBuffer = null;
             _lastAligned = null;
             _lastAlignedFlipped = null;
@@ -1109,7 +1107,7 @@ public class LiveStackingService {
         // stack is stopped/paused. These are all reallocated lazily by
         // EnsureScratch on the next frame, so dropping them is invisible to a
         // resume, which CONTINUES the same stack, so the accumulators
-        // (_stackR/G/B, _countBuffer, _m2/_lumSum) must stay resident and are
+        // (_stackR/G/B, _countBuffer, _m2Buffer) must stay resident and are
         // deliberately NOT freed here (that's what Reset() is for). Under the
         // lock so we don't null a buffer a frame in flight is mid-write on.
         lock (_lock) {
@@ -1281,7 +1279,7 @@ public class LiveStackingService {
         }
 
         // MEMOPT3: reduce the WORKING resolution of the stack. The accumulators
-        // scale with this (see StackBytesPerPixel), 700 MB in colour for a 26 MP
+        // scale with this (see StackBytesPerPixel), 550 MB in colour for a 26 MP
         // sensor at 1:1, which doesn't fit a small board. Binning happens AFTER calibration/BGE (their masters
         // are full-resolution) and AFTER SaveFrameIfEnabled, so the subs on disk
         // are always full res, only the EAA preview is reduced. Star detection
@@ -1427,7 +1425,7 @@ public class LiveStackingService {
                     _width = props.Width;
                     _height = props.Height;
                     int pixelCount = _width * _height;
-                    _countBuffer = new int[pixelCount];
+                    _countBuffer = new ushort[pixelCount];
                     _referenceStars = stars;
                     // Colour session? OSC frame + the per-rig toggle. Allocate
                     // the 3 plane accumulators once; the rest of the session
@@ -1463,14 +1461,8 @@ public class LiveStackingService {
                     _refBackground = null;
                     LastFrameWeight = 1;
                     if (FrameWeighting) _weightBuffer = new float[pixelCount];
-                    // Kappa-sigma rejection buffers (opt-in). Mono reuses
-                    // _stackBuffer as the running sum + one M2 buffer; colour
-                    // needs a separate luminance running sum since the channel
-                    // accumulators aren't a luminance, and so does mono when
-                    // frames are weighted (the sum is then a weighted one).
                     if (SigmaRejection) {
                         _m2Buffer = new float[pixelCount];
-                        if (_colorActive || FrameWeighting) _lumSumBuffer = new float[pixelCount];
                         _logger.LogInformation("Live stack: kappa-sigma rejection ON (k={K})", SigmaKappa);
                     }
                     _logger.LogInformation("Live stack: background matching {Bg}, frame weighting {W}",
@@ -1555,10 +1547,13 @@ public class LiveStackingService {
                     frame = warped;
                     map = null;
                 }
-                RejectedPixels += _strips.Integrate(frame, _width, _height, pattern, map, offsets, (float)w,
+                RejectedPixels += _strips.Integrate(frame, _width, _height, pattern, map, offsets,
+                    // Weighting switched on after the reference has nowhere to
+                    // keep the weights until the next Reset.
+                    _weightBuffer != null ? (float)w : 1f,
                     SigmaRejection ? new LiveStackStrips.Rejection(SigmaMinFrames, SigmaKappa) : null,
                     new LiveStackStrips.Accumulators(_stackBuffer, _stackR, _stackG, _stackB,
-                        _countBuffer!, _weightBuffer, _m2Buffer, _lumSumBuffer));
+                        _countBuffer!, _weightBuffer, _m2Buffer));
 
                 _frameCount++;
                 AlignmentFailuresInARow = 0;

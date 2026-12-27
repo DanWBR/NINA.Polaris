@@ -72,8 +72,8 @@ colour by default.
 ## Stacking resolution and memory
 
 The accumulators stay resident for the whole session (frame count, R/G/B
-sums, weights, rejection statistics): **28 B per stack pixel in colour**,
-32 in mono, where the stacked image also goes out at full size
+sums, weights, rejection statistics): **22 B per stack pixel in colour**,
+30 in mono, where the stacked image also goes out at full size
 (`LiveStackingService.StackBytesPerPixel`). Debayer, warp and accumulate
 run a strip of rows at a time (`LiveStackStrips`), with the same pixels as
 whole planes would give. The subs cost another 14 B per **sensor** pixel,
@@ -102,15 +102,15 @@ Linux virtual machines, 2026-12-27:
 
 | Camera, resolution | RAM | Peak RSS | `estimatedMB` |
 |---|---|---|---|
-| 11.7 MP colour, 1:1 | 2 GB | 1058 MB | 1103 MB |
-| 26 MP colour, 1:2 | 2 GB | 1089 MB | 1157 MB |
-| 26 MP colour, 1:1 | 2 GB | 1597 MB | 1680 MB |
-| 11.7 MP colour, 1:1 | 4 GB | 1141 MB | 1225 MB |
-| 26 MP colour, 1:2 | 4 GB | 1363 MB | 1279 MB |
-| 26 MP colour, 1:1 | 4 GB | 1806 MB | 1802 MB |
-| 11.7 MP mono, 1:1 | 2 GB | 1161 MB | 1148 MB |
-| 26 MP mono, 1:2 | 2 GB | 1162 MB | 1182 MB |
-| 26 MP mono, 1:1 | 2 GB | 1772 MB | 1779 MB |
+| 11.7 MP colour, 1:1 | 2 GB | 1009 MB | 1036 MB |
+| 26 MP colour, 1:2 | 2 GB | 1114 MB | 1120 MB |
+| 26 MP colour, 1:1 | 2 GB | 1496 MB | 1531 MB |
+| 11.7 MP colour, 1:1 | 4 GB | 1132 MB | 1158 MB |
+| 26 MP colour, 1:2 | 4 GB | 1236 MB | 1242 MB |
+| 26 MP colour, 1:1 | 4 GB | 1654 MB | 1653 MB |
+| 11.7 MP mono, 1:1 | 2 GB | 1052 MB | 1126 MB |
+| 26 MP mono, 1:2 | 2 GB | 1115 MB | 1170 MB |
+| 26 MP mono, 1:1 | 2 GB | 1777 MB | 1730 MB |
 
 `StackMemoryEstimateTests` pins the estimate to these. The runtime frees
 each frame's leftovers once a sixteenth of the RAM has been allocated

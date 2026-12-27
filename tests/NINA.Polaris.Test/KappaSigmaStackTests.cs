@@ -28,12 +28,21 @@ public class KappaSigmaStackTests {
     private const int MinFrames = 5;
     private const double Kappa = 3.0;
 
-    // One-pixel arrays make the intent obvious.
-    private static (float[] sum, int[] count, float[] m2) Pixel() =>
-        (new float[1], new int[1], new float[1]);
+    // One pixel of a stack. One-element arrays, so Feed can change them.
+    private static (float[] sum, float[] weight, int[] count, float[] m2) Pixel() =>
+        (new float[1], new float[1], new int[1], new float[1]);
 
-    private static bool Feed((float[] sum, int[] count, float[] m2) p, double x) =>
-        KappaSigmaStack.Accumulate(p.sum, p.count, p.m2, 0, x, MinFrames, Kappa);
+    private static bool Feed((float[] sum, float[] weight, int[] count, float[] m2) p, double x,
+                             float w = 1, double kappa = Kappa) {
+        int n = p.count[0];
+        double mean = n == 0 ? 0 : p.sum[0] / (double)p.weight[0];
+        if (!KappaSigmaStack.Accept(mean, n, p.m2[0], x, MinFrames, kappa)) return false;
+        p.m2[0] = KappaSigmaStack.Grow(p.m2[0], n, mean, x);
+        p.sum[0] += (float)(w * x);
+        p.weight[0] += w;
+        p.count[0]++;
+        return true;
+    }
 
     [Test]
     public void FirstMinFramesAlwaysAccepted() {
@@ -94,7 +103,34 @@ public class KappaSigmaStackTests {
         var p = Pixel();
         foreach (var v in new double[] { 1000, 1001, 999, 1000, 1002, 998 }) Feed(p, v);
         // A very large kappa accepts even a far sample (parity with rejection off).
-        Assert.That(KappaSigmaStack.Accumulate(p.sum, p.count, p.m2, 0, 60000, MinFrames, 1e9),
-            Is.True);
+        Assert.That(Feed(p, 60000, kappa: 1e9), Is.True);
+    }
+
+    /// <summary>With equal weights this is the plain sample variance.</summary>
+    [Test]
+    public void SpreadIsTheSampleVariance() {
+        var p = Pixel();
+        var x = new double[] { 1010, 990, 1024, 1003, 975, 1018, 996, 1001 };
+        foreach (var v in x) Feed(p, v, kappa: 1e9);
+        double mean = x.Average(), want = x.Sum(v => (v - mean) * (v - mean));
+        Assert.That(p.m2[0], Is.EqualTo(want).Within(0.1));
+    }
+
+    /// <summary>On a night that gets better, the later frames weigh more. The
+    /// spread must stay the spread of single frames: when it came out too small,
+    /// the good frames of M42 lost a tenth more samples than they should.</summary>
+    [Test]
+    public void HeavierLaterFramesDoNotShrinkTheSpread() {
+        var rng = new System.Random(5);
+        double Gauss() => System.Math.Sqrt(-2 * System.Math.Log(1 - rng.NextDouble()))
+                          * System.Math.Cos(2 * System.Math.PI * rng.NextDouble());
+        double sum = 0;
+        const int Pixels = 400, Frames = 40;
+        for (int k = 0; k < Pixels; k++) {
+            var p = Pixel();
+            for (int f = 0; f < Frames; f++) Feed(p, 1000 + 20 * Gauss(), w: 1 + 3f * f / Frames, kappa: 1e9);
+            sum += p.m2[0] / (Frames - 1);
+        }
+        Assert.That(System.Math.Sqrt(sum / Pixels), Is.EqualTo(20).Within(0.5));
     }
 }
