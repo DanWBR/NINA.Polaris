@@ -68,7 +68,7 @@ public class LiveStackStripsTests {
 
     private static LiveStackStrips.Accumulators Empty(bool colour) => new(
         colour ? null : new float[W * H], colour ? new float[W * H] : null, colour ? new float[W * H] : null,
-        colour ? new float[W * H] : null, new int[W * H], new float[W * H], new float[W * H], new float[W * H]);
+        colour ? new float[W * H] : null, new ushort[W * H], new float[W * H], new float[W * H]);
 
     [TestCaseSource(nameof(Warps))]
     public void ColourFrame_AddsWhatWholePlanesWouldAdd(double deg, double tx, double ty, bool curved) {
@@ -97,7 +97,12 @@ public class LiveStackStripsTests {
             for (int i = 0; i < W * H; i++) {
                 if (r[i] == 0 && g[i] == 0 && b[i] == 0) continue;
                 double lum = 0.299 * r[i] + 0.587 * g[i] + 0.114 * b[i];
-                if (!KappaSigmaStack.Accumulate(want.LumSum!, want.Count, want.M2!, i, lum, 3, 1.5)) { wantRejected++; continue; }
+                int n = want.Count[i];
+                double mean = n == 0 ? 0
+                    : (0.299 * want.R![i] + 0.587 * want.G![i] + 0.114 * want.B![i]) / want.Weight![i];
+                if (!KappaSigmaStack.Accept(mean, n, want.M2![i], lum, 3, 1.5)) { wantRejected++; continue; }
+                want.M2[i] = KappaSigmaStack.Grow(want.M2[i], n, mean, lum);
+                want.Count[i]++;
                 want.R![i] += w * r[i]; want.G![i] += w * g[i]; want.B![i] += w * b[i];
                 want.Weight![i] += w;
             }
@@ -111,7 +116,7 @@ public class LiveStackStripsTests {
         Assert.That(acc.M2, Is.EqualTo(want.M2));
         Assert.That(rejected, Is.EqualTo(wantRejected));
         Assert.That(wantRejected, Is.GreaterThan(0), "the frames have outliers for rejection to find");
-        Assert.That(want.Count.Sum(), Is.GreaterThan(0), "the warp leaves part of the frame in view");
+        Assert.That(want.Count.Sum(c => (long)c), Is.GreaterThan(0), "the warp leaves part of the frame in view");
     }
 
     [TestCaseSource(nameof(Warps))]
@@ -158,6 +163,20 @@ public class LiveStackStripsTests {
         Assert.That(acc.R, Is.EqualTo(ch.R.Select(v => (float)v).ToArray()));
         Assert.That(acc.B, Is.EqualTo(ch.B.Select(v => (float)v).ToArray()));
         Assert.That(acc.Count, Is.All.EqualTo(1));
+    }
+
+    /// <summary>The count is 16 bits. A pixel that reaches its end keeps the mean
+    /// it has: wrapping to 0 would divide the whole night by nothing.</summary>
+    [Test]
+    public void APixelWithAFullCount_KeepsItsMean([Values(true, false)] bool colour) {
+        var acc = Empty(colour) with { Weight = null };
+        Array.Fill(acc.Count, LiveStackStrips.MaxSamples);
+        var sums = colour ? acc.G! : acc.Mono!;
+        Array.Fill(sums, 1e8f);
+        new LiveStackStrips().Integrate(Noise(9), W, H, colour ? BayerPatternEnum.RGGB : BayerPatternEnum.None,
+            null, null, 1f, new LiveStackStrips.Rejection(3, 3), acc);
+        Assert.That(acc.Count, Is.All.EqualTo(LiveStackStrips.MaxSamples));
+        Assert.That(sums, Is.All.EqualTo(1e8f));
     }
 
     [Test]

@@ -40,15 +40,15 @@ public class StackMemoryEstimateTests {
 
     // sensor pixels, stacking resolution, colour, RAM, measured peak in MiB
     private static readonly object[] Measured = {
-        new object[] { Mp12, 1, true, TwoGig, 1058L },
-        new object[] { Mp26, 1, true, TwoGig, 1597L },
-        new object[] { Mp26, 2, true, TwoGig, 1089L },
-        new object[] { Mp12, 1, true, FourGig, 1141L },
-        new object[] { Mp26, 1, true, FourGig, 1806L },
-        new object[] { Mp26, 2, true, FourGig, 1363L },
-        new object[] { Mp12, 1, false, TwoGig, 1161L },
-        new object[] { Mp26, 1, false, TwoGig, 1772L },
-        new object[] { Mp26, 2, false, TwoGig, 1162L },
+        new object[] { Mp12, 1, true, TwoGig, 1009L },
+        new object[] { Mp26, 1, true, TwoGig, 1496L },
+        new object[] { Mp26, 2, true, TwoGig, 1114L },
+        new object[] { Mp12, 1, true, FourGig, 1132L },
+        new object[] { Mp26, 1, true, FourGig, 1654L },
+        new object[] { Mp26, 2, true, FourGig, 1236L },
+        new object[] { Mp12, 1, false, TwoGig, 1052L },
+        new object[] { Mp26, 1, false, TwoGig, 1777L },
+        new object[] { Mp26, 2, false, TwoGig, 1115L },
     };
 
     [TestCaseSource(nameof(Measured))]
@@ -69,7 +69,7 @@ public class StackMemoryEstimateTests {
         Assert.That(Auto(Mp26, true, FourGig), Is.EqualTo(1), "26 MP colour on 4 GB");
     }
 
-    /// <summary>26 MP at 1:1 ran on 2 GB too, but it left 270 MB for the system,
+    /// <summary>26 MP at 1:1 ran on 2 GB too, but it left less than 500 MB for the system,
     /// the drivers and ASTAP together, which is not enough on a real board.</summary>
     [Test]
     public void AStackThatWouldLeaveNoRoomForTheRestIsNotPicked() {

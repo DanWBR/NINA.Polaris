@@ -157,8 +157,8 @@ image) and integrates in colour by default.
 Live stacking is the most memory-hungry thing Polaris does, because the
 running stack stays in memory for the whole session: for every pixel, how
 many frames it has, the sums of its red, green and blue, their weights,
-and the statistics that outlier rejection uses. That is 28 bytes per
-pixel in colour, 700 MB on a 26 MP sensor.
+and the statistics that outlier rejection uses. That is 22 bytes per
+pixel in colour, 550 MB on a 26 MP sensor.
 
 The rest of the work is done in strips. Polaris debayers (turns the
 sensor's colour mosaic into a colour image), aligns and adds each frame a
@@ -188,16 +188,16 @@ later processing are never degraded by a choice made here.
 Peak memory of the whole Polaris process while stacking subs of an
 ASI2600MC Pro, or an 11.7 MP crop of them, with a browser connected and
 every sub saved. Measured in Linux virtual machines with 2 and 4 GB of
-RAM; "ran out" means the system killed the process.
+RAM. Saving the stack adds up to about 200 MB for a moment.
 
 | Camera and stacking resolution | 2 GB | 4 GB |
 |---|---|---|
-| 11.7 MP colour, 1:1 Full | 1.06 GB | 1.14 GB |
-| 26 MP colour, 1:2 Half | 1.09 GB | 1.36 GB |
-| 26 MP colour, 1:1 Full | 1.60 GB | 1.81 GB |
-| 11.7 MP mono, 1:1 Full | 1.16 GB | |
-| 26 MP mono, 1:2 Half | 1.16 GB | |
-| 26 MP mono, 1:1 Full | 1.77 GB | |
+| 11.7 MP colour, 1:1 Full | 1.01 GB | 1.13 GB |
+| 26 MP colour, 1:2 Half | 1.11 GB | 1.24 GB |
+| 26 MP colour, 1:1 Full | 1.50 GB | 1.65 GB |
+| 11.7 MP mono, 1:1 Full | 1.05 GB | |
+| 26 MP mono, 1:2 Half | 1.12 GB | |
+| 26 MP mono, 1:1 Full | 1.78 GB | |
 
 Two things follow from these numbers:
 
@@ -206,7 +206,7 @@ stacks cameras of up to about 12 MP at full resolution, and a 26 MP
 camera at 1:2. On a 4 GB board, 26 MP cameras stack at full resolution.
 
 **1:1 with a 26 MP camera isn't offered on 2 GB**, although it ran in the
-test, because it would leave less than 400 MB for the operating system, the
+test, because it would leave less than 500 MB for the operating system, the
 camera and mount drivers and the plate solver together.
 
 The part of the memory that belongs to the subs doesn't change with this
