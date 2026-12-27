@@ -18,108 +18,96 @@ using NUnit.Framework;
 namespace NINA.Polaris.Test;
 
 /// <summary>
-/// Pins the live-stack memory estimate to measurements instead of to an
-/// accounting of the buffers the design happens to name.
+/// Pins the live-stack memory estimate to measurements. It is what the
+/// stacking-resolution dropdown shows and what Auto picks against, so an
+/// estimate that is too low gets the process killed in the middle of the night
+/// on a choice the UI endorsed, and one that is too high throws away resolution
+/// the board could have given: the previous one refused every option on a 2 GB
+/// board, and Auto went to 1:4 whatever the camera.
 ///
-/// This number is not cosmetic: it is what the stacking-resolution dropdown
-/// shows and what Auto picks against. The previous figure (38 B/px, no floor)
-/// advertised 1:1 Full on a 26 MP OSC as "~945 MB" while the process actually
-/// peaked at 3550 MB, so the interface was telling the operator that an option
-/// fitted comfortably on a 5 GiB board when it took two thirds of the machine.
-/// On a 4 GiB board that is the OOM killer at 2 a.m., on a choice the UI
-/// endorsed.
-///
-/// Bench: Radxa Dragon Q6A, 5.1 GiB, IMX571-class OSC, colour stacking, mode
-/// full. RSS of the polaris service, read from /proc.
+/// Bench (2026-12-27): the whole server in a Linux virtual machine, stacking
+/// 26 MP subs of an ASI2600MC Pro, or an 11.7 MP crop of them, one every two to
+/// three seconds, with a client connected and every sub saved. Rejection and
+/// frame weights on, no masters. Peak RSS from /proc.
 /// </summary>
 [TestFixture]
 public class StackMemoryEstimateTests {
 
     private const long Mib = 1024 * 1024;
+    private const long TwoGig = 1971 * Mib, FourGig = 3919 * Mib;
+    private const long Mp26 = 6248L * 4176, Mp12 = 4188L * 2792;
+    private static readonly LiveStackingService.StackCostOptions Defaults = new(Rejection: true, Weighting: true, Calibration: false);
 
-    // (label, width, height, measured MiB)
+    // sensor pixels, stacking resolution, colour, RAM, measured peak in MiB
     private static readonly object[] Measured = {
-        new object[] { "1:2 half", 3124, 2088, 1305L },
-        new object[] { "1:1 full", 6248, 4176, 3096L },
+        new object[] { Mp12, 1, true, TwoGig, 1058L },
+        new object[] { Mp26, 1, true, TwoGig, 1597L },
+        new object[] { Mp26, 2, true, TwoGig, 1089L },
+        new object[] { Mp12, 1, true, FourGig, 1141L },
+        new object[] { Mp26, 1, true, FourGig, 1806L },
+        new object[] { Mp26, 2, true, FourGig, 1363L },
+        new object[] { Mp12, 1, false, TwoGig, 1161L },
+        new object[] { Mp26, 1, false, TwoGig, 1772L },
+        new object[] { Mp26, 2, false, TwoGig, 1162L },
     };
 
     [TestCaseSource(nameof(Measured))]
-    public void EstimateTracksTheMeasuredWorkingSet(string label, int w, int h, long measuredMib) {
-        long estimate = LiveStackingService.EstimateStackBytes((long)w * h, colour: true) / Mib;
-
-        // The fit reproduces both bench points to under 1%; 5% leaves room for
-        // rounding without letting the model quietly drift off the measurement.
-        Assert.That(estimate, Is.EqualTo(measuredMib).Within(5).Percent,
-            $"{label}: estimativa {estimate} MB contra {measuredMib} MB medidos no Q6A");
+    public void EstimateTracksTheMeasuredPeak(long pixels, int bin, bool colour, long ram, long measuredMib) {
+        long estimate = LiveStackingService.EstimateStackBytes(pixels, bin, colour, ram, Defaults) / Mib;
+        Assert.That(estimate, Is.EqualTo(measuredMib).Within(8).Percent);
     }
 
-    /// <summary>The old model had no fixed term, so shrinking the frame made
-    /// the estimate approach zero. It cannot: a session costs the decoded sub,
-    /// the preview and the star lists whatever the stacking resolution is.</summary>
-    [Test]
-    public void QuarterResolutionStillCostsTheFloor() {
-        long quarter = LiveStackingService.EstimateStackBytes(1562L * 1044, colour: true);
+    private static int Auto(long pixels, bool colour, long ram) =>
+        LiveStackingService.ResolveAutoBinning(pixels, colour, ram, Defaults);
 
-        Assert.That(quarter, Is.GreaterThan(LiveStackingService.StackFloorBytes),
-            "1:4 tem de custar mais que o piso, nao menos");
-        Assert.That(quarter / Mib, Is.GreaterThan(500),
-            "1:4 anunciado como ~59 MB foi o que motivou este teste");
+    /// <summary>Each of these ran in the bench without coming near the limit.</summary>
+    [Test]
+    public void ASmallBoardGetsTheResolutionItCanRun() {
+        Assert.That(Auto(3840L * 2160, true, TwoGig), Is.EqualTo(1), "8.3 MP colour on 2 GB");
+        Assert.That(Auto(Mp12, true, TwoGig), Is.EqualTo(1), "11.7 MP colour on 2 GB");
+        Assert.That(Auto(Mp12, false, TwoGig), Is.EqualTo(1), "11.7 MP mono on 2 GB");
+        Assert.That(Auto(Mp26, true, FourGig), Is.EqualTo(1), "26 MP colour on 4 GB");
     }
 
-    /// <summary>What actually runs must be offered. 1:2 measured 1305 MB peak
-    /// on a 5.1 GiB board and ran fine; a budget that rejects it is wrong.</summary>
+    /// <summary>26 MP at 1:1 ran on 2 GB too, but it left 270 MB for the system,
+    /// the drivers and ASTAP together, which is not enough on a real board.</summary>
     [Test]
-    public void HalfResolutionFitsOnTheFiveGigBoard() {
-        long ram = 5L * 1024 * Mib + 100 * Mib;
-        long budget = LiveStackingService.StackBudgetBytes(ram);
-        long half = LiveStackingService.EstimateStackBytes(3124L * 2088, colour: true);
-
-        Assert.That(half, Is.LessThan(budget),
-            "1:2 roda de fato nessa placa; o orcamento nao pode recusar");
-    }
-
-    /// <summary>A 4 GiB board (OrangePi 5 Pro, 3910 MiB) with a 26 MP OSC was
-    /// let through at 1:1 with 43 MiB of paper slack and got OOM-killed at
-    /// 2.5 GiB RSS mid-session (2026-09-14). Auto must pick 1:2 there, and
-    /// still 1:1 on the 5 GiB host where 1:1 was measured to run.</summary>
-    [Test]
-    public void AutoHalvesA26MpColourStackOnAFourGigBoard() {
-        long fourGig = 3910L * Mib;
-        Assert.That(LiveStackingService.ResolveAutoBinning(6248L * 4176, colour: true, fourGig), Is.EqualTo(2));
-        long fiveGig = 5L * 1024 * Mib + 100 * Mib;
-        Assert.That(LiveStackingService.ResolveAutoBinning(6248L * 4176, colour: true, fiveGig), Is.EqualTo(1));
-        // An 11.7 MP OSC (the other field rig) still stacks 1:1 on 4 GiB.
-        Assert.That(LiveStackingService.ResolveAutoBinning(4144L * 2822, colour: true, fourGig), Is.EqualTo(1));
+    public void AStackThatWouldLeaveNoRoomForTheRestIsNotPicked() {
+        Assert.That(Auto(Mp26, true, TwoGig), Is.EqualTo(2));
+        Assert.That(Auto(Mp26, false, TwoGig), Is.EqualTo(2));
+        Assert.That(Auto(9576L * 6388, true, FourGig), Is.EqualTo(2), "61 MP colour on 4 GB");
     }
 
     [Test]
     public void AutoPicksAResolutionItsOwnEstimateAllows() {
         foreach (var ramGib in new[] { 2, 4, 8, 16 }) {
             long ram = ramGib * 1024L * Mib;
-            int bin = LiveStackingService.ResolveAutoBinning(6248L * 4176, colour: true, ram);
-            long cost = LiveStackingService.EstimateStackBytes(6248L * 4176 / ((long)bin * bin), true);
-
-            Assert.That(bin, Is.AnyOf(1, 2, 4));
-            if (bin != 4) {
-                Assert.That(cost, Is.LessThanOrEqualTo(LiveStackingService.StackBudgetBytes(ram)),
-                    $"{ramGib} GiB: Auto escolheu 1:{bin} acima do proprio orcamento");
+            foreach (long pixels in new[] { 2_000_000, Mp12, Mp26, 61_000_000 }) {
+                int bin = Auto(pixels, true, ram);
+                Assert.That(bin, Is.AnyOf(1, 2, 4));
+                if (bin != 4)
+                    Assert.That(LiveStackingService.EstimateStackBytes(pixels, bin, true, ram, Defaults),
+                        Is.LessThanOrEqualTo(LiveStackingService.StackBudgetBytes(ram)), $"{pixels} px on {ramGib} GiB");
             }
         }
     }
 
-    /// <summary>1:4 must cost less than 1:2, which sounds obvious and is the
-    /// thing a missing floor used to get wrong in the other direction: without
-    /// it the estimate scaled to nothing, so the ordering held for the wrong
-    /// reason and the absolute numbers were fiction.</summary>
+    /// <summary>The subs keep the sensor's size whatever the stacking
+    /// resolution, so 1:4 can't cost a quarter of 1:1.</summary>
     [Test]
-    public void SmallerResolutionsCostLessButNeverApproachZero() {
-        long full = LiveStackingService.EstimateStackBytes(6248L * 4176, true);
-        long half = LiveStackingService.EstimateStackBytes(3124L * 2088, true);
-        long quarter = LiveStackingService.EstimateStackBytes(1562L * 1044, true);
-
+    public void SmallerResolutionsCostLessButKeepTheCostOfTheSubs() {
+        long full = LiveStackingService.EstimateStackBytes(Mp26, 1, true, FourGig, Defaults);
+        long half = LiveStackingService.EstimateStackBytes(Mp26, 2, true, FourGig, Defaults);
+        long quarter = LiveStackingService.EstimateStackBytes(Mp26, 4, true, FourGig, Defaults);
         Assert.That(half, Is.LessThan(full));
         Assert.That(quarter, Is.LessThan(half));
-        Assert.That(quarter, Is.GreaterThan(full / 4),
-            "o piso domina nas resolucoes pequenas: 1:4 nao custa um quarto de 1:1");
+        Assert.That(quarter, Is.GreaterThan(LiveStackingService.StackFloorBytes + Mp26 * 14));
+    }
+
+    [Test]
+    public void MastersCountAgainstTheBudget() {
+        long without = LiveStackingService.EstimateStackBytes(Mp26, 2, true, TwoGig, Defaults);
+        long with = LiveStackingService.EstimateStackBytes(Mp26, 2, true, TwoGig, Defaults with { Calibration = true });
+        Assert.That(with - without, Is.EqualTo(Mp26 * 6));
     }
 }

@@ -24,6 +24,7 @@
 // GNU Affero General Public License v3.0 (see LICENSE.txt and NOTICE), at the
 // recipient's option, pursuant to MPL-2.0 section 3.3.
 
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using NINA.Core.Enum;
@@ -149,21 +150,32 @@ public static class FITSReader {
         var pixels = new ushort[pixelCount];
 
         int bytesPerPixel = Math.Abs(bitpix) / 8;
-        var rawData = new byte[pixelCount * bytesPerPixel];
-
-        int totalRead = 0;
-        while (totalRead < rawData.Length) {
-            int read = stream.Read(rawData, totalRead, rawData.Length - totalRead);
-            if (read == 0) break;
-            totalRead += read;
+        if (bitpix is 8 or 16 or 32) {
+            // Decode in blocks: the raw bytes of the whole image would double
+            // the memory it takes to open one (150 MB more for a 26 MP colour
+            // stack, which every plate solve of the live stack reads back).
+            const int blockPixels = 2 * 1024 * 1024;
+            var block = ArrayPool<byte>.Shared.Rent((int)Math.Min(pixelCount, blockPixels) * bytesPerPixel);
+            try {
+                for (long start = 0; start < pixelCount; start += blockPixels) {
+                    int count = (int)Math.Min(blockPixels, pixelCount - start);
+                    int got = stream.ReadAtLeast(block.AsSpan(0, count * bytesPerPixel), count * bytesPerPixel,
+                                                 throwOnEndOfStream: false);
+                    // A truncated file reads as zeros from where it ends.
+                    Array.Clear(block, got, count * bytesPerPixel - got);
+                    DecodeIntegerPixels(block, pixels, count, bitpix, bzero, bscale, start);
+                }
+            } finally {
+                ArrayPool<byte>.Shared.Return(block);
+            }
+            return pixels;
         }
 
+        // Floats are scaled to the range of the whole image, so they need it all.
+        var rawData = new byte[pixelCount * bytesPerPixel];
+        stream.ReadAtLeast(rawData, rawData.Length, throwOnEndOfStream: false);
+
         switch (bitpix) {
-            case 8:
-            case 16:
-            case 32:
-                DecodeIntegerPixels(rawData, pixels, pixelCount, bitpix, bzero, bscale);
-                break;
             case -32: // IEEE single-precision float
                 ReadFloatPixels(rawData, pixels, pixelCount, bzero, bscale, bytesPerSample: 4);
                 break;
@@ -178,16 +190,17 @@ public static class FITSReader {
     /// <summary>
     /// Decode <paramref name="pixelCount"/> integer pixels (BITPIX 8/16/32)
     /// from <paramref name="rawData"/> into <paramref name="pixels"/>. The
-    /// raw bytes start at index 0 and the decode writes to indices
-    /// <c>[0, pixelCount)</c>, so the same routine serves the full-frame read
-    /// and the strip reader (which hands it one horizontal slice at a time).
+    /// raw bytes start at index 0 and the decode writes from
+    /// <paramref name="firstPixel"/> on, so the same routine serves the
+    /// full-frame read, which goes block by block, and the strip reader (which
+    /// hands it one horizontal slice at a time).
     /// <para>BENCH-PERF: the per-pixel loops are pure maps (each output pixel
     /// depends only on its own raw bytes), so they fan out across cores. On a
     /// Pi this is the bottleneck when opening masters / batch stacking. Output
     /// is byte-identical to the old serial loops.</para>
     /// </summary>
     internal static void DecodeIntegerPixels(byte[] rawData, ushort[] pixels, long pixelCount,
-                                             int bitpix, int bzero, double bscale) {
+                                             int bitpix, int bzero, double bscale, long firstPixel = 0) {
         switch (bitpix) {
             case 8:
                 // 8-bit source (e.g. an INDI driver left in RAW8, the
@@ -199,7 +212,7 @@ public static class FITSReader {
                 Parallel.ForEach(Partitioner.Create(0L, pixelCount), range => {
                     for (long i = range.Item1; i < range.Item2; i++) {
                         int v = (int)(rawData[i] * bscale + bzero);
-                        pixels[i] = (ushort)(Math.Clamp(v, 0, 255) << 8);
+                        pixels[firstPixel + i] = (ushort)(Math.Clamp(v, 0, 255) << 8);
                     }
                 });
                 break;
@@ -222,7 +235,7 @@ public static class FITSReader {
                     for (long i = range.Item1; i < range.Item2; i++) {
                         int raw = (rawData[i * 2] << 8) | rawData[i * 2 + 1]; // big-endian, 0..65535
                         double phys = unsignedRaw ? raw : ((short)raw * bscale + bzero);
-                        pixels[i] = (ushort)Math.Clamp(phys, 0.0, 65535.0);
+                        pixels[firstPixel + i] = (ushort)Math.Clamp(phys, 0.0, 65535.0);
                     }
                 });
                 break;
@@ -232,7 +245,7 @@ public static class FITSReader {
                         int val = (rawData[i * 4] << 24) | (rawData[i * 4 + 1] << 16) |
                                   (rawData[i * 4 + 2] << 8) | rawData[i * 4 + 3];
                         double scaled = val * bscale + bzero;
-                        pixels[i] = (ushort)Math.Clamp(scaled, 0, 65535);
+                        pixels[firstPixel + i] = (ushort)Math.Clamp(scaled, 0, 65535);
                     }
                 });
                 break;

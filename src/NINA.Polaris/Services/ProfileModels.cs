@@ -1341,12 +1341,10 @@ public class EquipmentProfile {
     /// the largest resolution whose working set fits the host's RAM, and the
     /// moment the operator selects a value it sticks.
     ///
-    /// <para>Every per-pixel buffer of a session scales with this: the count
-    /// buffer, the R/G/B accumulators and the eight scratch planes come to
-    /// ~38 bytes per pixel, so a 11.7 MP OSC frame needs ~440 MB at 1:1 and
-    /// ~110 MB at 1:2. This is the setting that decides whether live stacking
-    /// fits on a 1-1.5 GB SBC at all. Only the EAA PREVIEW is reduced, the
-    /// subs written to disk are always full resolution.</para></summary>
+    /// <para>The stack's accumulators scale with this: 28 bytes per pixel in
+    /// colour, so an 11.7 MP OSC frame needs 310 MB at 1:1 and 80 MB at 1:2 (see
+    /// <c>LiveStackingService.EstimateStackBytes</c>). Only the EAA PREVIEW is
+    /// reduced, the subs written to disk are always full resolution.</para></summary>
     public int LiveStackBinning { get; set; } = 0;
 
     /// <summary>Per-pixel kappa-sigma outlier rejection on the live stack:

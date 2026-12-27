@@ -71,17 +71,22 @@ colour by default.
 
 ## Stacking resolution and memory
 
-Every per-pixel buffer of a session is resident at once (frame count,
-R/G/B accumulators, variance terms, debayer + warp scratch), so the
-working set is **~38 B/px colour, ~30 B/px mono**
-(`LiveStackingService.StackBytesPerPixel`). **Stacking resolution**
+The accumulators stay resident for the whole session (frame count, R/G/B
+sums, weights, rejection statistics): **28 B per stack pixel in colour**,
+32 in mono, where the stacked image also goes out at full size
+(`LiveStackingService.StackBytesPerPixel`). Debayer, warp and accumulate
+run a strip of rows at a time (`LiveStackStrips`), with the same pixels as
+whole planes would give. The subs cost another 14 B per **sensor** pixel,
+20 with masters loaded, whatever the resolution. **Stacking resolution**
 (sidebar, under the Bin buttons) box-averages the frame down before it
 enters the stack. The reduction is CFA-preserving: it works on whole
 2x2 Bayer cells, so the output is still a valid mosaic with the same
 pattern and debayer/warp/accumulate keep working unchanged.
 
 - **Auto** (default), `ResolveAutoBinning` returns the first of `1, 2, 4`
-  whose cost fits `budget = max(96 MB, TotalAvailableMemoryBytes / 4)`.
+  whose cost fits the budget: the RAM less 1.25 GiB or a quarter of it,
+  whichever is larger, but at most 35% of it
+  (`StackBudgetBytes`).
 - **1:1 / 1:2 / 1:4** override it. Persisted per camera + machine.
 - `GET /api/livestack/binning-options` returns each option's
   `width`/`height`/`estimatedMB`/`fits`; options that do not fit are
@@ -92,30 +97,25 @@ sensor resolution.
 
 ### Measured
 
-OrangePi 5 Pro (4 GB), 11.7 MP OSC, total process RSS:
+Peak RSS of the whole server, ASI2600MC Pro subs (or an 11.7 MP crop),
+Linux virtual machines, 2026-12-27:
 
-| Resolution | RSS | Stack cost (RSS minus floor) | `estimatedMB` model |
+| Camera, resolution | RAM | Peak RSS | `estimatedMB` |
 |---|---|---|---|
-| 1:1 | 903 MB | ~530 MB | ~445 MB |
-| 1:2 | 450 MB | ~80 MB | ~111 MB |
-| 1:4 | 400 MB | ~30 MB | ~28 MB |
+| 11.7 MP colour, 1:1 | 2 GB | 1058 MB | 1103 MB |
+| 26 MP colour, 1:2 | 2 GB | 1089 MB | 1157 MB |
+| 26 MP colour, 1:1 | 2 GB | 1597 MB | 1680 MB |
+| 11.7 MP colour, 1:1 | 4 GB | 1141 MB | 1225 MB |
+| 26 MP colour, 1:2 | 4 GB | 1363 MB | 1279 MB |
+| 26 MP colour, 1:1 | 4 GB | 1806 MB | 1802 MB |
+| 11.7 MP mono, 1:1 | 2 GB | 1161 MB | 1148 MB |
+| 26 MP mono, 1:2 | 2 GB | 1162 MB | 1182 MB |
+| 26 MP mono, 1:1 | 2 GB | 1772 MB | 1779 MB |
 
-Two things to take from this:
-
-**There is a ~370 MB fixed floor** (runtime, drivers, catalog caches,
-preview buffers) that no stacking resolution touches. Fitting
-`RSS = floor + k·px` through the 1:1 and 1:4 points gives floor ≈ 370 MB
-and predicts 501 MB at 1:2 against 450 measured, which is within the
-noise of RSS sampling. The 38 B/px model is therefore sound for the
-**marginal** cost, and the budget check is right to measure only that.
-
-**1:4 buys ~50 MB over 1:2** for 4x the resolution loss. `ResolveAutoBinning`
-iterates `1, 2, 4` and returns the first that fits, so it already prefers
-1:2; 1:4 only appears when 1:2 genuinely does not fit. Picking 1:4 by
-hand is almost never the right trade.
-
-Scaling is by pixel count: a 26 MP sensor costs ~2.2x the numbers above
-in the stack-cost column.
+`StackMemoryEstimateTests` pins the estimate to these. The runtime frees
+each frame's leftovers once a sixteenth of the RAM has been allocated
+(`ReleaseFrameGarbage`); without that, a 2 GB machine ran out of memory
+within ten frames with 900 MB in actual use.
 
 ## Stats bar
 

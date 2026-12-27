@@ -48,18 +48,8 @@ public static class ImageResampler {
         if (ReferenceEquals(result, source))
             throw new ArgumentException("In-place resampling is not supported.", nameof(result));
 
-        // Invert the transform: for each output pixel, find source pixel
-        // output = M * input + T => input = M^-1 * (output - T)
-        double det = transform.M00 * transform.M11 - transform.M01 * transform.M10;
-        if (Math.Abs(det) < 1e-12) return source;
-
-        double invDet = 1.0 / det;
-        double iM00 = transform.M11 * invDet;
-        double iM01 = -transform.M01 * invDet;
-        double iM10 = -transform.M10 * invDet;
-        double iM11 = transform.M00 * invDet;
-        double iTx = -(iM00 * transform.Tx + iM01 * transform.Ty);
-        double iTy = -(iM10 * transform.Tx + iM11 * transform.Ty);
+        var map = FrameWarp.From(transform);
+        if (map == null) return source;
 
         // BENCH-PERF: rows are fully independent (each output pixel reads
         // source and writes its own result cell), so resampling the full
@@ -67,39 +57,7 @@ public static class ImageResampler {
         // bit-for-bit identical to the old serial loop, only the row
         // iteration is fanned out. On WASM (single-threaded mono) this
         // degrades to a sequential run with no behavioural change.
-        Parallel.For(0, height, y => {
-            int rowOut = y * width;
-            for (int x = 0; x < width; x++) {
-                double srcX = iM00 * x + iM01 * y + iTx;
-                double srcY = iM10 * x + iM11 * y + iTy;
-
-                // Bilinear interpolation
-                int x0 = (int)Math.Floor(srcX);
-                int y0 = (int)Math.Floor(srcY);
-
-                // Off-canvas: write 0 explicitly (a fresh array is already
-                // zero, but a reused destination buffer carries the previous
-                // frame's pixels).
-                if (x0 < 0 || x0 >= width - 1 || y0 < 0 || y0 >= height - 1) {
-                    result[rowOut + x] = 0;
-                    continue;
-                }
-
-                double fx = srcX - x0;
-                double fy = srcY - y0;
-
-                int b = y0 * width + x0;
-                double v00 = source[b];
-                double v10 = source[b + 1];
-                double v01 = source[b + width];
-                double v11 = source[b + width + 1];
-
-                double val = v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy)
-                           + v01 * (1 - fx) * fy + v11 * fx * fy;
-
-                result[rowOut + x] = (ushort)Math.Clamp(val, 0, 65535);
-            }
-        });
+        Parallel.For(0, height, y => map.Row(source, 0, width, height, y, result, y * width));
 
         return result;
     }
@@ -115,30 +73,8 @@ public static class ImageResampler {
         if (ReferenceEquals(result, source))
             throw new ArgumentException("In-place resampling is not supported.", nameof(result));
 
-        double x0c = warp.X0, scale = warp.Scale;
-        Parallel.For(0, height, y => {
-            warp.Row(y, out double ax, out double bx, out double cx, out double ay, out double by, out double cy);
-            int rowOut = y * width;
-            for (int x = 0; x < width; x++) {
-                double u = (x - x0c) / scale;
-                double srcX = ax + (bx + cx * u) * u;
-                double srcY = ay + (by + cy * u) * u;
-
-                int x0 = (int)Math.Floor(srcX);
-                int y0 = (int)Math.Floor(srcY);
-                if (x0 < 0 || x0 >= width - 1 || y0 < 0 || y0 >= height - 1) {
-                    result[rowOut + x] = 0;
-                    continue;
-                }
-
-                double fx = srcX - x0;
-                double fy = srcY - y0;
-                int b = y0 * width + x0;
-                double val = source[b] * (1 - fx) * (1 - fy) + source[b + 1] * fx * (1 - fy)
-                           + source[b + width] * (1 - fx) * fy + source[b + width + 1] * fx * fy;
-                result[rowOut + x] = (ushort)Math.Clamp(val, 0, 65535);
-            }
-        });
+        var map = FrameWarp.From(warp);
+        Parallel.For(0, height, y => map.Row(source, 0, width, height, y, result, y * width));
 
         return result;
     }

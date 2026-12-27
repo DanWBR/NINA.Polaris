@@ -24,6 +24,7 @@
 // GNU Affero General Public License v3.0 (see LICENSE.txt and NOTICE), at the
 // recipient's option, pursuant to MPL-2.0 section 3.3.
 
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -317,18 +318,27 @@ public static class FITSWriter {
         destination.Write(headerBytes);
 
         // Pixel data, Int16 big-endian with BZERO=32768.
-        // BENCH-PERF: encode the whole plane into one buffer (parallel,
-        // each pixel independent) and write it in a single Stream.Write,
-        // instead of a per-pixel 2-byte write that costs a syscall per
-        // pixel on an unbuffered FileStream (~tens of millions per master).
-        var pixelBytes = new byte[(long)pixels.Length * 2];
-        Parallel.ForEach(Partitioner.Create(0, pixels.Length), range => {
-            for (int i = range.Item1; i < range.Item2; i++) {
-                short signed = (short)(pixels[i] - 32768);
-                BinaryPrimitives.WriteInt16BigEndian(pixelBytes.AsSpan(i * 2, 2), signed);
+        // BENCH-PERF: encode in 4 MB blocks (parallel, each pixel independent)
+        // and write each with one Stream.Write, instead of a per-pixel 2-byte
+        // write that costs a syscall per pixel on an unbuffered FileStream. A
+        // buffer for the whole image would double its memory while it is saved:
+        // 150 MB more for a 26 MP colour stack.
+        const int blockPixels = 2 * 1024 * 1024;
+        var pixelBytes = ArrayPool<byte>.Shared.Rent(Math.Min(pixels.Length, blockPixels) * 2);
+        try {
+            for (int start = 0; start < pixels.Length; start += blockPixels) {
+                int count = Math.Min(blockPixels, pixels.Length - start), from = start;
+                Parallel.ForEach(Partitioner.Create(0, count), range => {
+                    for (int i = range.Item1; i < range.Item2; i++) {
+                        short signed = (short)(pixels[from + i] - 32768);
+                        BinaryPrimitives.WriteInt16BigEndian(pixelBytes.AsSpan(i * 2, 2), signed);
+                    }
+                });
+                destination.Write(pixelBytes, 0, count * 2);
             }
-        });
-        destination.Write(pixelBytes, 0, pixelBytes.Length);
+        } finally {
+            ArrayPool<byte>.Shared.Return(pixelBytes);
+        }
 
         // Pad to 2880-byte block boundary
         var dataLen = (long)pixels.Length * 2;

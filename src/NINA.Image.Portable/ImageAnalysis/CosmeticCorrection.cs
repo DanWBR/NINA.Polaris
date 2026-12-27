@@ -13,6 +13,8 @@
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace NINA.Image.ImageAnalysis;
 
@@ -62,35 +64,78 @@ public static class CosmeticCorrection {
             double coldVal = doCold ? median - k : 0.0;
             double hotVal = doHot ? median + k1 : 65535.0;
 
-            // Work off an immutable float snapshot so a corrected pixel does
-            // not perturb its neighbours' detection (Siril's temp buffer).
-            var temp = new float[plane];
-            for (long i = 0; i < plane; i++) temp[i] = data[baseIdx + i];
+            // A corrected pixel must not perturb its neighbours' detection, so
+            // every pixel is judged on the ORIGINAL values. That needs only the
+            // rows around the one being corrected: each band keeps a rolling
+            // window of them instead of a float copy of the whole plane, which
+            // was 100 MB per frame on a 26 MP sensor.
+            int bands = Math.Max(1, Math.Min(Environment.ProcessorCount, height / (radius * 4)));
+            // The rows below a band belong to the next one, which may correct
+            // them first: snapshot them before any band starts.
+            var below = new ushort[bands][];
+            var above = new ushort[bands][];
+            for (int k0 = 0; k0 < bands; k0++) {
+                int s = BandStart(k0, bands, height), e = BandStart(k0 + 1, bands, height);
+                above[k0] = CopyRows(data, baseIdx, width, Math.Max(0, s - radius), s);
+                below[k0] = CopyRows(data, baseIdx, width, e, Math.Min(height, e + radius));
+            }
+            Parallel.For(0, bands, band => {
+                int s = BandStart(band, bands, height), e = BandStart(band + 1, bands, height);
+                // rows[y - yy + radius] is the original of row y, for the row yy
+                // being corrected.
+                var rows = new ushort[2 * radius + 1][];
+                for (int i = 0; i < rows.Length; i++) rows[i] = new ushort[width];
+                for (int i = 0; i < rows.Length - 1; i++) LoadRow(s - radius + i, rows[i + 1]);
+                long bandHot = 0, bandCold = 0;
 
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    float pixel = temp[y * width + x];
-                    // Only pixels OUTSIDE the [cold,hot] band are candidates.
-                    if (pixel >= coldVal && pixel <= hotVal) continue;
+                for (int y = s; y < e; y++) {
+                    var first = rows[0];
+                    Array.Copy(rows, 1, rows, 0, rows.Length - 1);
+                    rows[^1] = first;
+                    LoadRow(y + radius, first);
+                    var line = rows[radius];
+                    long rowIdx = baseIdx + (long)y * width;
+                    for (int x = 0; x < width; x++) {
+                        float pixel = line[x];
+                        // Only pixels OUTSIDE the [cold,hot] band are candidates.
+                        if (pixel >= coldVal && pixel <= hotVal) continue;
 
-                    double m = Median24(temp, x, y, width, height, step, radius);
+                        double m = Median24(rows, x, y, width, height, step, radius);
 
-                    if (doHot && pixel > hotVal && pixel > m + k4) {
-                        double a = Average3x3(temp, x, y, width, height, step);
-                        if (a < m + k2) {
-                            hot++;
-                            data[baseIdx + y * width + x] =
-                                (ushort)Math.Clamp(Math.Round(a * f0 + pixel * f1), 0, 65535);
+                        if (doHot && pixel > hotVal && pixel > m + k4) {
+                            double a = Average3x3(rows, x, y, width, height, step, radius);
+                            if (a < m + k2) {
+                                bandHot++;
+                                data[rowIdx + x] =
+                                    (ushort)Math.Clamp(Math.Round(a * f0 + pixel * f1), 0, 65535);
+                            }
+                        } else if (doCold && pixel < coldVal && pixel + k < m) {
+                            bandCold++;
+                            data[rowIdx + x] =
+                                (ushort)Math.Clamp(Math.Round(m * f0 + pixel * f1), 0, 65535);
                         }
-                    } else if (doCold && pixel < coldVal && pixel + k < m) {
-                        cold++;
-                        data[baseIdx + y * width + x] =
-                            (ushort)Math.Clamp(Math.Round(m * f0 + pixel * f1), 0, 65535);
                     }
                 }
-            }
+                Interlocked.Add(ref hot, bandHot);
+                Interlocked.Add(ref cold, bandCold);
+
+                void LoadRow(int y, ushort[] into) {
+                    if (y < 0 || y >= height) return;
+                    if (y < s) Array.Copy(above[band], (long)(y - Math.Max(0, s - radius)) * width, into, 0, width);
+                    else if (y >= e) Array.Copy(below[band], (long)(y - e) * width, into, 0, width);
+                    else Array.Copy(data, baseIdx + (long)y * width, into, 0, width);
+                }
+            });
         }
         return (cold, hot);
+    }
+
+    private static int BandStart(int band, int bands, int height) => (int)((long)height * band / bands);
+
+    private static ushort[] CopyRows(ushort[] data, long baseIdx, int width, int y0, int y1) {
+        var copy = new ushort[Math.Max(0, y1 - y0) * width];
+        Array.Copy(data, baseIdx + (long)y0 * width, copy, 0, copy.Length);
+        return copy;
     }
 
     private static double Median(ushort[] data, long offset, long count) {
@@ -113,7 +158,7 @@ public static class CosmeticCorrection {
 
     // Median of the 5x5 (step-scaled for CFA) neighbourhood excluding the
     // centre, clamped to image bounds.
-    private static double Median24(float[] buf, int xx, int yy, int w, int h, int step, int radius) {
+    private static double Median24(ushort[][] rows, int xx, int yy, int w, int h, int step, int radius) {
         Span<float> value = stackalloc float[24];
         int n = 0;
         for (int y = yy - radius; y <= yy + radius; y += step) {
@@ -121,17 +166,17 @@ public static class CosmeticCorrection {
             for (int x = xx - radius; x <= xx + radius; x += step) {
                 if (x < 0 || x >= w) continue;
                 if (x == xx && y == yy) continue;
-                value[n++] = buf[x + y * w];
+                value[n++] = rows[y - yy + radius][x];
             }
         }
-        if (n == 0) return buf[xx + yy * w];
+        if (n == 0) return rows[radius][xx];
         var slice = value.Slice(0, n);
         slice.Sort();
         return (n % 2 == 1) ? slice[n / 2] : 0.5 * (slice[n / 2 - 1] + slice[n / 2]);
     }
 
     // Average of the 3x3 (step-scaled) neighbourhood excluding the centre.
-    private static double Average3x3(float[] buf, int xx, int yy, int w, int h, int step) {
+    private static double Average3x3(ushort[][] rows, int xx, int yy, int w, int h, int step, int radius) {
         double sum = 0;
         int n = 0;
         for (int y = yy - step; y <= yy + step; y += step) {
@@ -139,7 +184,7 @@ public static class CosmeticCorrection {
             for (int x = xx - step; x <= xx + step; x += step) {
                 if (x < 0 || x >= w) continue;
                 if (x == xx && y == yy) continue;
-                sum += buf[x + y * w];
+                sum += rows[y - yy + radius][x];
                 n++;
             }
         }

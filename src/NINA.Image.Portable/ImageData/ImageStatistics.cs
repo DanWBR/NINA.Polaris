@@ -216,6 +216,48 @@ public class ImageStatistics : IImageStatistics {
         return Math.Max(0, snr);
     }
 
+    /// <summary>
+    /// <see cref="ComputeBackgroundSnrFromData"/> for a caller that has the
+    /// histogram of the values instead of the values, so an image that exists
+    /// only as accumulators doesn't have to be built to be measured.
+    /// <paramref name="histogram"/> has 65536 bins.
+    /// </summary>
+    public static double ComputeBackgroundSnrFromHistogram(int[] histogram) {
+        long n = 0;
+        for (int v = 0; v < 65536; v++) n += histogram[v];
+        if (n == 0) return 0;
+        long half = n / 2, acc = 0;
+        int median = 0;
+        for (int v = 0; v < 65536; v++) { acc += histogram[v]; if (acc > half) { median = v; break; } }
+        int mad = 0;
+        acc = 0;
+        for (int d = 0; d < 65536; d++) {
+            if (median - d >= 0) acc += histogram[median - d];
+            if (d > 0 && median + d < 65536) acc += histogram[median + d];
+            if (acc > half) { mad = d; break; }
+        }
+
+        // Same populations as ComputeBackgroundSnr: 0 and saturation are out.
+        double floored = Math.Max(1.0, mad);
+        double bgLo = median - floored, bgHi = median + floored, signal = median + 5.0 * floored;
+        long bgCount = 0, sigCount = 0;
+        double bgSum = 0, sigSum = 0;
+        for (int v = 1; v < 65535; v++) {
+            long c = histogram[v];
+            if (c == 0) continue;
+            if (v >= bgLo && v <= bgHi) { bgCount += c; bgSum += (double)v * c; }
+            else if (v >= signal) { sigCount += c; sigSum += (double)v * c; }
+        }
+        if (sigCount == 0 || bgCount == 0) return 0;
+        double bgMean = bgSum / bgCount, m2 = 0;
+        for (int v = Math.Max(1, (int)Math.Ceiling(bgLo)); v <= Math.Min(65534, (int)Math.Floor(bgHi)); v++)
+            m2 += histogram[v] * (v - bgMean) * (v - bgMean);
+        double sd = Math.Sqrt(m2 / bgCount);
+        if (sd < 1e-6) sd = 1.0;
+        double snr = (sigSum / sigCount - bgMean) / sd;
+        return double.IsFinite(snr) ? Math.Max(0, snr) : 0;
+    }
+
     private static double ComputeMedianViaHistogram(ushort[] data) {
         // BENCH-PERF: parallel partition-local histogram, merged once.
         // Counts are order-independent so the result is identical to the
@@ -289,7 +331,7 @@ public class ImageStatistics : IImageStatistics {
     /// The pool may hand back a longer array; every consumer indexes
     /// strictly below 65536 and merges exactly 65536 bins, so the extra
     /// tail is inert.</summary>
-    internal static int[] RentClearedHistogram() {
+    public static int[] RentClearedHistogram() {
         var bins = System.Buffers.ArrayPool<int>.Shared.Rent(65536);
         Array.Clear(bins, 0, 65536);
         return bins;
