@@ -725,6 +725,12 @@ public class IndiTelescope : ITelescope {
         await _client.SetSwitchAsync(DeviceName, "TELESCOPE_TRACK_MODE", payload, ct);
     }
 
+    /// <summary>INDI's GUIDE_RATE is a multiple of the sidereal rate.</summary>
+    public (double Ra, double Dec)? GuideRateArcsecPerSec =>
+        _client.GetProperty(DeviceName, "GUIDE_RATE") == null ? null
+            : (_client.GetNumber(DeviceName, "GUIDE_RATE", "GUIDE_RATE_WE") * 15.041067,
+               _client.GetNumber(DeviceName, "GUIDE_RATE", "GUIDE_RATE_NS") * 15.041067);
+
     /// <summary>Timed guide pulse via the INDI standard
     /// TELESCOPE_TIMED_GUIDE_NS / _WE number properties (duration in ms).
     /// Fire-and-forget: drivers run the pulse autonomously, so we set the

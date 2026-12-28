@@ -571,6 +571,7 @@ function ninaApp() {
         // actually engaged this session (server: ColorStacking + Bayered ref).
         liveStackColor: true,
         liveStackBinning: 0,        // 0 = auto (Polaris picks until the user chooses)
+        ditherWithMount: false,     // per rig: LIVE, AUTORUN and ADV dither by pulsing the mount
         liveStackBinOptions: [],    // [{bin, estimatedMB, fits, width, height}]
         liveStackAutoBin: 0,        // what auto resolved to, for the hint
         liveStackColorActive: false,
@@ -27556,6 +27557,7 @@ function ninaApp() {
             this.guideGain = rig.nativeGuideGain || 0;
             this.guideBin = rig.nativeGuideBin || 1;
             this.liveStackBinning = rig.liveStackBinning || 0;
+            this.ditherWithMount = !!rig.ditherWithMount;
             this.loadLiveStackBinOptions();
 
             // Auxiliary (second) camera + focuser + optics.
@@ -40219,6 +40221,10 @@ function ninaApp() {
                     this.liveStackAutoBin = fit ? fit.bin : 0;
                 }
             } catch (_) { /* optional panel data */ }
+        },
+
+        saveDitherWithMount() {
+            this._persistRigSelection({ ditherWithMount: !!this.ditherWithMount });
         },
 
         async saveLiveStackBinning() {

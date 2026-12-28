@@ -13,6 +13,7 @@
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System.Text.Json;
+using NINA.Polaris.Services;
 using NINA.Polaris.Services.Sequencer;
 
 namespace NINA.Polaris.Endpoints;
@@ -93,10 +94,11 @@ public static class AdvancedSequenceEndpoints {
 
         // errors block Start; warnings are the things people forget (see
         // SequenceAdvisor) and only ever ask before a run.
-        g.MapPost("/validate", (AdvancedSequenceEngine engine) =>
+        g.MapPost("/validate", (AdvancedSequenceEngine engine, ProfileService profiles) =>
             Results.Ok(new {
                 errors = engine.Validate(),
-                warnings = SequenceAdvisor.Review(engine.Document.Root)
+                warnings = SequenceAdvisor.Review(engine.Document.Root,
+                    ditherWithMount: profiles.ActiveEquipmentProfile?.DitherWithMount == true)
             }));
 
         // ---- Palette ----

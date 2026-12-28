@@ -396,6 +396,9 @@ public sealed class SynScanWifiTelescope : ITelescope, IDisposable {
 
     // ---- Pulse guiding -------------------------------------------------
 
+    public (double Ra, double Dec)? GuideRateArcsecPerSec =>
+        (GuideRateMultiple * SiderealArcsecPerSec, GuideRateMultiple * SiderealArcsecPerSec);
+
     /// <summary>
     /// A guide pulse, done the way EQMod does it on this protocol, which has
     /// no ST-4 style pulse command: for the length of the pulse the RA axis

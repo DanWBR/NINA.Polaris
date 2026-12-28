@@ -366,14 +366,18 @@ public class LiveStackTriggersService : IDisposable {
         // Re-testing on the next frame costs two boolean reads, so the only
         // thing the old shortcut bought was quieter logs. Hence the transition
         // guard below instead: the state is reported once, not per frame.
+        var mount = _barrier.Mount;
+        bool byMount = mount?.StandsInFor(g) == true;
+        var obstacle = byMount ? mount!.Obstacle() : null;
+        if (byMount && obstacle == null) return await ExecuteMountDitherAsync(mount!, info, cfg);
         if (!g.IsConnected || !g.IsGuiding) {
-            var why = !g.IsConnected ? "guider not connected" : "guider not guiding";
+            var why = obstacle ?? (!g.IsConnected ? "guider not connected" : "guider not guiding");
             var notice = "Dither skipped: " + why;
             if (_lastError != notice) {
                 _logger.LogInformation(
                     "Live-stack dither skipped at frame {N}: {Why} ({Backend}). "
-                    + "It will dither on the first frame after guiding resumes.",
-                    info.FrameCount, why, g.Backend);
+                    + "It will dither on the first frame after that is solved.",
+                    info.FrameCount, why, byMount ? "mount" : g.Backend);
             }
             _lastError = notice;
             Notify();
@@ -423,6 +427,24 @@ public class LiveStackTriggersService : IDisposable {
             Notify();
         }
         return true;
+    }
+
+    // The same dither without a guider. The gate only advances if the mount moved.
+    private async Task<bool> ExecuteMountDitherAsync(MountDitherService mount, LiveStackFrameInfo info,
+                                                     LiveStackTriggers cfg) {
+        _isExecuting = true;
+        _executingKind = "dither";
+        if (_lastError != null && _lastError.StartsWith("Dither skipped", StringComparison.Ordinal)) _lastError = null;
+        Notify();
+        try {
+            bool moved = await mount.DitherAsync(cfg.DitherPixels, cfg.DitherRaOnly, cfg.DitherSettleTime);
+            if (moved) lock (_stateLock) _lastDitherFrame = info.FrameCount;
+            return moved;
+        } finally {
+            _isExecuting = false;
+            _executingKind = null;
+            Notify();
+        }
     }
 
     private async Task SolveReferenceAsync(IImageData firstFrame) {

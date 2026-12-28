@@ -645,6 +645,7 @@ public class ProfileService {
             LiveStackSaveFramesToDisk = src.LiveStackSaveFramesToDisk,
             LiveStackColor = src.LiveStackColor,
             LiveStackBinning = src.LiveStackBinning,
+            DitherWithMount = src.DitherWithMount,
             LiveStackSigmaRejection = src.LiveStackSigmaRejection,
             LiveStackSigmaKappa = src.LiveStackSigmaKappa,
             LiveStackNormalizeBackground = src.LiveStackNormalizeBackground,

@@ -415,6 +415,7 @@ builder.Services.AddSingleton<PHD2Client>();
 builder.Services.AddSingleton<NativeGuider>();
 builder.Services.AddSingleton<ActiveGuiderProvider>();
 // Multi-camera synchronized dither coordinator (main + aux on one mount).
+builder.Services.AddSingleton<MountDitherService>();
 builder.Services.AddSingleton<DitherBarrier>();
 builder.Services.AddSingleton<PHD2ProcessManager>();
 builder.Services.AddHostedService<PHD2AutoStartService>();

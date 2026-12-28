@@ -4922,5 +4922,9 @@
   "ZWO preset gains": true,
   "ZWO preset gains, L=": true,
   "Slew & Center measures the framing too. After you turn the camera, press Measure framing.": true,
-  "Take a solve frame, plate solve it and work out how far to turn the camera": true
+  "Take a solve frame, plate solve it and work out how far to turn the camera": true,
+  "Without a guider, dither with the mount": true,
+  "If no guider is in use, Polaris moves the mount itself. The amount is then in pixels of the main camera, and it waits only the settle time.": true,
+  "⚠ Guider not connected: the run will skip the dither.": true,
+  "⚠ Guider connected but not guiding: start guiding before the sequence.": true
 }

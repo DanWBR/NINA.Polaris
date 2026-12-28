@@ -2065,9 +2065,22 @@
                                     s
                                 </label>
                             </div>
-                            <div class="livestack-triggers-row text-muted" style="font-size:11px">
+                            <div class="livestack-triggers-row">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" x-model="ditherWithMount"
+                                           @change="saveDitherWithMount()">
+                                    Without a guider, dither with the mount
+                                </label>
+                            </div>
+                            <div class="livestack-triggers-row text-muted" style="font-size:11px"
+                                 x-show="!ditherWithMount">
                                 Needs the guider actively guiding (native or PHD2). Dithered
                                 frames wait to settle before stacking.
+                            </div>
+                            <div class="livestack-triggers-row text-muted" style="font-size:11px"
+                                 x-show="ditherWithMount">
+                                If no guider is in use, Polaris moves the mount itself. The amount is
+                                then in pixels of the main camera, and it waits only the settle time.
                             </div>
                             <div class="livestack-triggers-row text-muted"
                                  x-show="liveStackStatus?.triggers?.executingKind === 'dither'">
@@ -13204,11 +13217,22 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                        :disabled="seqState === 'running'">
                             </label>
                         </div>
-                        <p class="seq-dither-hint text-muted" x-show="ditherSettings.enabled && !guider.connected">
-                            ⚠ PHD2 not connected, dither will be silently skipped during the run.
+                        <div class="seq-dither-row">
+                            <label class="seq-dither-checkbox">
+                                <input type="checkbox" x-model="ditherWithMount"
+                                       @change="saveDitherWithMount()">
+                                Without a guider, dither with the mount
+                            </label>
+                        </div>
+                        <p class="seq-dither-hint text-muted" x-show="ditherWithMount">
+                            If no guider is in use, Polaris moves the mount itself. The amount is
+                            then in pixels of the main camera, and it waits only the settle time.
                         </p>
-                        <p class="seq-dither-hint text-muted" x-show="ditherSettings.enabled && guider.connected && !guider.guiding">
-                            ⚠ PHD2 connected but not guiding, start guiding before launching the sequence.
+                        <p class="seq-dither-hint text-muted" x-show="ditherSettings.enabled && !ditherWithMount && !guider.connected">
+                            ⚠ Guider not connected: the run will skip the dither.
+                        </p>
+                        <p class="seq-dither-hint text-muted" x-show="ditherSettings.enabled && !ditherWithMount && guider.connected && !guider.guiding">
+                            ⚠ Guider connected but not guiding: start guiding before the sequence.
                         </p>
                     </div>
                 </div>

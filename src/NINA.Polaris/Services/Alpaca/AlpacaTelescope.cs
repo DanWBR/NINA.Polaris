@@ -136,6 +136,14 @@ public sealed class AlpacaTelescope : ITelescope, IDisposable {
         _canUnpark       = await SafeBool("canunpark", ct);
         _canSetTracking  = await SafeBool("cansettracking", ct);
         _canPulseGuide   = await SafeBool("canpulseguide", ct);
+        _guideRate = null;
+        if (_canPulseGuide) {
+            // Degrees per second, and optional.
+            try {
+                _guideRate = (await _client.GetAsync<double>("guideraterightascension", ct) * 3600,
+                              await _client.GetAsync<double>("guideratedeclination", ct) * 3600);
+            } catch { /* not implemented */ }
+        }
         try {
             _mountIsJNow = NINA.Core.Utility.EquatorialEpoch.AscomSystemIsJNow(
                 await _client.GetAsync<int>("equatorialsystem", ct));
@@ -313,6 +321,9 @@ public sealed class AlpacaTelescope : ITelescope, IDisposable {
 
     public Task AbortSlewAsync(CancellationToken ct = default) =>
         AbortSlewInternalAsync(ct);
+
+    private (double Ra, double Dec)? _guideRate;   // read at connect
+    public (double Ra, double Dec)? GuideRateArcsecPerSec => _guideRate;
 
     /// <summary>Alpaca PUT /pulseguide?Direction=&Duration=. The Alpaca
     /// GuideDirections enum (0=N,1=S,2=E,3=W) matches ours, so pass the int.

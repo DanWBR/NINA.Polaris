@@ -6095,5 +6095,9 @@
   "Safety Monitor": "Монитор безопасности",
   "Not answering. A sequence with a Safety trigger stops while it is like this.": "Не отвечает. Последовательность с триггером Safety останавливается, пока это так.",
   "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "Последовательность с триггером Safety или с Loop While Safe останавливается, когда монитор сообщает, что небезопасно, или перестаёт отвечать.",
-  "Run Alpaca Discover to find safety monitors": "Запустите Alpaca Discover, чтобы найти мониторы безопасности"
+  "Run Alpaca Discover to find safety monitors": "Запустите Alpaca Discover, чтобы найти мониторы безопасности",
+  "Without a guider, dither with the mount": "Без гида выполнять дизеринг монтировкой",
+  "If no guider is in use, Polaris moves the mount itself. The amount is then in pixels of the main camera, and it waits only the settle time.": "Если гид не используется, Polaris сам двигает монтировку. Величина тогда задаётся в пикселях основной камеры, и выдерживается только время успокоения.",
+  "⚠ Guider not connected: the run will skip the dither.": "⚠ Гид не подключён: дизеринг будет пропущен.",
+  "⚠ Guider connected but not guiding: start guiding before the sequence.": "⚠ Гид подключён, но не ведёт: запустите гидирование перед последовательностью."
 }

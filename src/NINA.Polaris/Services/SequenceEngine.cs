@@ -1141,6 +1141,12 @@ public class SequenceEngine {
         // dither-every-N-frames cadence works on whichever backend is selected.
         var g = _guiders.Active;
 
+        if (_barrier.Mount is { } mount && mount.StandsInFor(g)) {
+            if (await mount.DitherAsync(Dither.Pixels, Dither.RaOnly, Dither.SettleTime, ct)) DithersIssued++;
+            _framesSinceDither = 0;
+            return;
+        }
+
         if (!g.IsConnected) {
             _logger.LogDebug("Dither skipped: guider ({Backend}) not connected", g.Backend);
             _framesSinceDither = 0;

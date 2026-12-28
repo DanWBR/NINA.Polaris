@@ -211,6 +211,10 @@ public interface ITelescope {
     /// drivers fire-and-forget so this is informational).</summary>
     bool IsPulseGuiding => false;
 
+    /// <summary>How fast a guide pulse turns each axis, in arcsec per second,
+    /// or null when the driver doesn't say.</summary>
+    (double Ra, double Dec)? GuideRateArcsecPerSec => null;
+
     /// <summary>Issue a timed guide pulse on one axis. Drives the native
     /// autoguider's corrections. <paramref name="direction"/> is the mount
     /// axis/direction, <paramref name="durationMs"/> the pulse length in

@@ -51,13 +51,16 @@ public static class SequenceAdvisor {
         public bool Pointed;           // something slewed or centred
         public bool MountMoved;        // pointed since the last park / home
         public bool WarnedGuiding;
+        public bool DitherWithMount;
         public bool WarnedPointing;
 
         public void Add(string w) { if (!Warnings.Contains(w)) Warnings.Add(w); }
     }
 
-    public static IReadOnlyList<string> Review(ISequenceEntity root) {
-        var walk = new Walk();
+    /// <param name="ditherWithMount">The rig dithers with the mount when no
+    /// guider is in use, so a dither doesn't need guiding.</param>
+    public static IReadOnlyList<string> Review(ISequenceEntity root, bool ditherWithMount = false) {
+        var walk = new Walk { DitherWithMount = ditherWithMount };
         Visit(root, new List<SequenceContainer>(), walk);
 
         if (walk.Cold)
@@ -90,7 +93,7 @@ public static class SequenceAdvisor {
                 walk.MountMoved = false;
                 return;
             case DitherInstruction:
-                if (!walk.GuidingStarted && !walk.WarnedGuiding) {
+                if (!walk.GuidingStarted && !walk.WarnedGuiding && !walk.DitherWithMount) {
                     walk.WarnedGuiding = true;
                     walk.Add($"[{Label(e)}] Dither runs before any Start Guiding: a dither needs guiding "
                            + "running. Add Start Guiding near the top of the sequence.");
@@ -198,7 +201,7 @@ public static class SequenceAdvisor {
 
         if (!walk.GuidingStarted && !walk.WarnedGuiding) {
             var needsGuiding = ancestors.SelectMany(a => a.Triggers)
-                .FirstOrDefault(t => t is DitherAfterNExposuresTrigger or RestoreGuidingTrigger);
+                .FirstOrDefault(t => t is RestoreGuidingTrigger || t is DitherAfterNExposuresTrigger && !walk.DitherWithMount);
             if (needsGuiding != null) {
                 walk.WarnedGuiding = true;
                 walk.Add($"[{Label(needsGuiding)}] This trigger needs guiding running, but no Start Guiding "

@@ -46,6 +46,10 @@ public class DitherInstruction : SequenceInstruction {
     public int SettleTimeoutSeconds { get; set; } = 40;
 
     public override async Task ExecuteAsync(SequenceContext ctx, CancellationToken ct) {
+        if (ctx.Barrier?.Mount is { } mount && mount.StandsInFor(ctx.Guider)) {
+            await mount.DitherAsync(Pixels, RaOnly, SettleTimeSeconds, ct);
+            return;
+        }
         if (!ctx.Guider.IsConnected) throw new InvalidOperationException("Guider not connected");
         await ctx.Guider.DitherAsync(Pixels, RaOnly, SettlePixels, SettleTimeSeconds, SettleTimeoutSeconds);
     }

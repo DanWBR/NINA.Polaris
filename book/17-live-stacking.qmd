@@ -471,20 +471,23 @@ The panel lives under **Auto re-focus / re-center / dither** in the
 LIVE tab, as **Auto dither**:
 
 - **Every N frames**, the dither cadence, counting integrated frames;
-- **Amount (px)**, the random offset in guide-camera pixels;
+- **Amount (px)**, the random offset in guide-camera pixels, or in
+  main-camera pixels when the mount dithers by itself;
 - **RA only**, restricting the nudge to RA for mounts with sloppy Dec
   backlash;
 - **Settle px / for (s) / timeout (s)**: after the dither, the frame
   waits for the star to settle back within tolerance before the next
-  frame is integrated, exactly like the AUTORUN sequencer.
+  frame is integrated, exactly like the AUTORUN sequencer;
+- **Without a guider, dither with the mount**: if no guider is in use,
+  Polaris moves the mount itself (@sec-mount-dither).
 
 The guider must be actively guiding, whether it is Polaris's built-in
 (native) one or the external PHD2 (the free autoguiding program most
 amateur astrophotographers use); the dither is routed through the
 active guider, so it works on both backends (@sec-guiding). If the
-guider is not guiding, the dither is skipped, and the gate advances
-so it does not re-check on every frame.
-A dither fires instead of a re-center on the same frame, since a
+guider is not guiding and the mount doesn't dither by itself, the dither
+is skipped, the panel says why, and Polaris tries again on the next
+frame. A dither fires instead of a re-center on the same frame, since a
 re-center would cancel the offset just applied. The settings live on
 `EquipmentProfile.LiveStackTriggers`, per rig, alongside the re-focus
 and re-center policy. The same dither-every-N-frames option also
