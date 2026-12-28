@@ -117,6 +117,118 @@ public static class StarMatcher {
         return IsRigidEnough(refined) ? refined : transform;
     }
 
+    // Stars each side brings to the rotation search, the pairs of them it uses
+    // (their distance, as a share of the field), and how close two distances and
+    // two positions have to be, px. Short pairs are left out because they say
+    // little about the angle: a centroid error of half a pixel at the ends of a
+    // pair a fifth of the field long moves the far corner by a few pixels.
+    private const int RotationSearchStars = 60;
+    private const double RotationSearchMinLength = 0.2, RotationSearchLengthTol = 2.0, RotationSearchPosTol = 5.0;
+
+    /// <summary>
+    /// Like <see cref="Match"/>, for two frames that may be turned by any angle
+    /// and shifted by any amount: after hours of field rotation, on an alt-az
+    /// mount, or on the other side of a meridian flip.
+    ///
+    /// <para>The distance between two stars doesn't change when the field turns.
+    /// So a pair of stars in one frame is compared with the pairs of the same
+    /// length in the other, each candidate gives a rotation and a shift, and the
+    /// one that puts the most stars on stars wins. It costs far more than
+    /// <see cref="Match"/>, so callers try that first.</para>
+    ///
+    /// <para>Returns null when fewer than <paramref name="minPairs"/> stars land
+    /// on stars.</para>
+    /// </summary>
+    public static AffineTransform? MatchAnyRotation(
+            List<DetectedStar> referenceStars, List<DetectedStar> currentStars, int minPairs = 8) {
+        var refs = referenceStars.Take(RotationSearchStars).ToArray();
+        var curs = currentStars.Take(RotationSearchStars).ToArray();
+        if (refs.Length < minPairs || curs.Length < minPairs) return null;
+
+        double extent = Math.Max(refs.Max(s => s.X) - refs.Min(s => s.X), refs.Max(s => s.Y) - refs.Min(s => s.Y));
+        double minLength = Math.Max(20, extent * RotationSearchMinLength);
+        var refPairs = StarPairs(refs, minLength);
+        Array.Sort(refPairs, (a, b) => a.Length.CompareTo(b.Length));
+        var lengths = refPairs.Select(p => p.Length).ToArray();
+        // Brightest first: those are the pairs both frames are most likely to
+        // have, so the right answer comes early and ends the search.
+        var curPairs = StarPairs(curs, minLength);
+        Array.Sort(curPairs, (a, b) => (a.I + a.J).CompareTo(b.I + b.J));
+        int enough = Math.Max(minPairs * 2, Math.Min(refs.Length, curs.Length) / 2);
+
+        AffineTransform? best = null;
+        int bestCount = minPairs - 1;
+        foreach (var cp in curPairs) {
+            int k = Array.BinarySearch(lengths, cp.Length - RotationSearchLengthTol);
+            if (k < 0) k = ~k;
+            for (; k < lengths.Length && lengths[k] <= cp.Length + RotationSearchLengthTol; k++) {
+                // Either end of one pair may be either end of the other.
+                for (int swap = 0; swap < 2; swap++) {
+                    var (a, b) = swap == 0 ? (refPairs[k].I, refPairs[k].J) : (refPairs[k].J, refPairs[k].I);
+                    var t = RotationThrough(curs[cp.I], curs[cp.J], refs[a], refs[b]);
+                    int count = CountLanding(t, refs, curs, bestCount);
+                    if (count <= bestCount) continue;
+                    bestCount = count;
+                    best = t;
+                }
+            }
+            if (bestCount >= enough) break;
+        }
+        if (best == null) return null;
+
+        var refined = Refine(best, referenceStars, currentStars);
+        if (!IsRotationAndShift(refined)) return null;
+        return Score(refined, referenceStars, currentStars).count >= minPairs ? refined : null;
+    }
+
+    private readonly record struct StarPair(int I, int J, double Length);
+
+    private static StarPair[] StarPairs(DetectedStar[] stars, double minLength) {
+        var pairs = new List<StarPair>(stars.Length * (stars.Length - 1) / 2);
+        for (int i = 0; i < stars.Length; i++)
+            for (int j = i + 1; j < stars.Length; j++) {
+                double length = stars[i].DistanceTo(stars[j]);
+                if (length >= minLength) pairs.Add(new StarPair(i, j, length));
+            }
+        return pairs.ToArray();
+    }
+
+    // The rotation and shift that take one pair of stars onto another, meeting
+    // at their midpoints.
+    private static AffineTransform RotationThrough(DetectedStar c1, DetectedStar c2, DetectedStar r1, DetectedStar r2) {
+        double cx = c2.X - c1.X, cy = c2.Y - c1.Y, rx = r2.X - r1.X, ry = r2.Y - r1.Y;
+        double norm = Math.Sqrt((cx * cx + cy * cy) * (rx * rx + ry * ry));
+        double cos = (cx * rx + cy * ry) / norm, sin = (cx * ry - cy * rx) / norm;
+        double mx = (c1.X + c2.X) / 2, my = (c1.Y + c2.Y) / 2;
+        return new AffineTransform {
+            M00 = cos, M01 = -sin, M10 = sin, M11 = cos,
+            Tx = (r1.X + r2.X) / 2 - (cos * mx - sin * my),
+            Ty = (r1.Y + r2.Y) / 2 - (sin * mx + cos * my)
+        };
+    }
+
+    // How many of the current stars land on a reference star. Gives up once it
+    // can't beat the best so far, which is nearly always after a few stars.
+    private static int CountLanding(AffineTransform t, DetectedStar[] refs, DetectedStar[] curs, int toBeat) {
+        const double tol2 = RotationSearchPosTol * RotationSearchPosTol;
+        int count = 0;
+        for (int i = 0; i < curs.Length; i++) {
+            if (count + curs.Length - i <= toBeat) return count;
+            var (x, y) = t.Apply(curs[i].X, curs[i].Y);
+            foreach (var r in refs) {
+                double dx = r.X - x, dy = r.Y - y;
+                if (dx * dx + dy * dy <= tol2) { count++; break; }
+            }
+        }
+        return count;
+    }
+
+    // The rigidity check of IsRigidEnough, whatever the angle.
+    private static bool IsRotationAndShift(AffineTransform t) {
+        double det = t.M00 * t.M11 - t.M01 * t.M10;
+        return Math.Abs(det - 1.0) <= 0.05 && Math.Abs(t.M00 - t.M11) <= 0.1 && Math.Abs(t.M01 + t.M10) <= 0.1;
+    }
+
     private static bool IsRigidEnough(AffineTransform t) {
         double det = t.M00 * t.M11 - t.M01 * t.M10;
         return Math.Abs(det - 1.0) <= 0.05 && Math.Abs(t.M01) <= 0.1 && Math.Abs(t.M10) <= 0.1;

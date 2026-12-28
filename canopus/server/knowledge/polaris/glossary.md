@@ -138,7 +138,8 @@ Polaris shows yours on the Main Telescope card.
 
 **Field rotation**. The slow rotation of the star field around the
 frame center that appears when the mount's polar axis is misaligned
-(or on an alt-azimuth mount). It breaks frame alignment in stacking.
+(or on an alt-azimuth mount). Polaris corrects it between the frames of
+a stack, but not within a single exposure.
 
 **Filter offsets**. Per-filter focus position differences (in focuser
 steps) relative to a reference filter, usually luminance. Stored per

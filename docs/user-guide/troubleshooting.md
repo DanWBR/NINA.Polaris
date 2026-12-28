@@ -197,7 +197,7 @@ frame's reference stars can't be matched to subsequent frames.
 
 **Causes**:
 
-- Field rotation (you slewed during the stack), Reset + restart
+- You slewed to another target during the stack, Reset + restart
 - Focus drifted hard (stars became too bloated to detect), Reset +
   refocus
 - First frame had unusual lighting (satellite, plane) creating false

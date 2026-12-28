@@ -200,7 +200,11 @@ them into one deep master. Select them and press **Integrate**:
 - **Alignment**: the star detector and star matcher (the same engine
   live stacking uses, the "Live Stacking and EAA" chapter) compute a per-frame affine
   transform (a shift-rotate-scale mapping) relative to a reference
-  frame, chosen as the frame with the best HFR.
+  frame, chosen as the frame with the best HFR. A sub may be turned by
+  any angle: the ones taken after a meridian flip, on an alt-azimuth
+  mount, or on another night with the camera in a different position are
+  turned back onto the reference. The corners that only some of the subs
+  cover come out noisier.
 - **Integration method**: Average, Median, Sigma-clipped average, or
   Winsorized (instead of discarding outlier pixels, they are clamped
   to the threshold, which preserves a little more signal).
