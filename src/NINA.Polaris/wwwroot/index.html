@@ -5865,7 +5865,13 @@
                                 <input type="checkbox" x-model="dither.raOnly" @change="saveDither()">
                                 <span x-text="$t('RA only (skip Dec)')"></span>
                             </label>
+                            <label class="checkbox-label" style="display:flex;align-items:center;gap:10px">
+                                <input type="checkbox" x-model="ditherWithMount" @change="saveDitherWithMount()">
+                                <span x-text="$t('Without a guider, dither with the mount')"></span>
+                            </label>
                         </div>
+                        <p class="text-muted" style="font-size:11px;margin:4px 0 0" x-show="ditherWithMount"
+                           x-text="$t('If no guider is in use, Polaris moves the mount itself. The amount is then in pixels of the main camera, and it waits only the settle time.')"></p>
 
                         <!-- Strategy sits outside the 340px group so the dropdown
                              can use the full card width (option labels are long). -->
@@ -5920,9 +5926,9 @@
                         <p class="text-muted" style="font-size:12px;margin:0 0 12px"
                            x-text="$t('Fire a single dither now with the settings above (needs the guider connected and guiding).')"></p>
                         <div style="display:flex;align-items:center;gap:10px">
-                            <button class="btn btn-sm btn-primary" :disabled="!guider.connected || guider.dithering"
+                            <button class="btn btn-sm btn-primary" :disabled="(!guider.connected && !ditherWithMount) || guider.dithering"
                                     @click="ditherNow()" x-text="$t('Dither now')"></button>
-                            <span class="text-muted" style="font-size:12px" x-show="!guider.connected"
+                            <span class="text-muted" style="font-size:12px" x-show="!guider.connected && !ditherWithMount"
                                   x-text="$t('Guider not connected')"></span>
                             <span class="text-warn" style="font-size:12px" x-show="guider.dithering"
                                   x-text="$t('Dithering…')"></span>
@@ -13494,7 +13500,7 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         </p>
                         <button class="btn btn-sm" @click="tab = 'dither'; loadDither()"
                                 x-text="$t('Open the Dither panel')"></button>
-                        <p class="seq-dither-hint text-muted" x-show="dither.enabled && !guider.connected">
+                        <p class="seq-dither-hint text-muted" x-show="dither.enabled && !ditherWithMount && !guider.connected">
                             ⚠ <span x-text="$t('Guider not connected, dither will be silently skipped during the run.')"></span>
                         </p>
                     </div>

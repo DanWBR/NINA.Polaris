@@ -50,9 +50,13 @@ public class DitherInstruction : SequenceInstruction {
     [System.Text.Json.Serialization.JsonIgnore] public int SettleTimeoutSeconds { get; set; } = 40;
 
     public override async Task ExecuteAsync(SequenceContext ctx, CancellationToken ct) {
-        if (!ctx.Guider.IsConnected) throw new InvalidOperationException("Guider not connected");
         var g = ctx.Profiles.ActiveEquipmentProfile?.EffectiveDither
                 ?? new NINA.Polaris.Services.DitherSettings();
+        if (ctx.Barrier?.Mount is { } mount && mount.StandsInFor(ctx.Guider)) {
+            await mount.DitherAsync(g.Pixels, g.RaOnly, g.SettleTime, ct);
+            return;
+        }
+        if (!ctx.Guider.IsConnected) throw new InvalidOperationException("Guider not connected");
         await ctx.Guider.DitherAsync(g.Pixels, g.RaOnly, g.SettlePixels, g.SettleTime, g.SettleTimeout);
     }
 }

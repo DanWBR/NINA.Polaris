@@ -112,11 +112,17 @@ public sealed class DitherBarrier {
     /// participating.</summary>
     public string? CadenceOwner { get { lock (_lock) return CadenceOwnerIdLocked(); } }
 
+    /// <summary>Dithers with the mount when no guider is in use. Every loop that
+    /// dithers has the barrier, so they reach it through here. Null in tests that
+    /// don't need it.</summary>
+    public MountDitherService? Mount { get; }
+
     public DitherBarrier(ActiveGuiderProvider guiders, ProfileService profiles,
-        ILogger<DitherBarrier> logger) {
+        ILogger<DitherBarrier> logger, MountDitherService? mount = null) {
         _guiders = guiders;
         _profiles = profiles;
         _logger = logger;
+        Mount = mount;
     }
 
     /// <summary>The active rig's multi-camera cadence strategy
@@ -329,6 +335,11 @@ public sealed class DitherBarrier {
     /// guider is not guiding (the caller then must not advance the counter).</summary>
     private async Task<bool> DoGuiderDitherAsync(DitherParams p, CancellationToken ct) {
         var g = _guiders.Active;
+        if (Mount?.StandsInFor(g) == true) {
+            Dithering = true;
+            try { return await Mount.DitherAsync(p.Pixels, p.RaOnly, p.SettleTime, ct).ConfigureAwait(false); }
+            finally { Dithering = false; }
+        }
         if (g == null || !g.IsConnected || !g.IsGuiding) {
             _logger.LogInformation("DitherBarrier: dither skipped — guider not guiding; retries on the next round.");
             return false;

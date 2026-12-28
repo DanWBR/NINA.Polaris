@@ -244,7 +244,8 @@ the way you meant, the pieces people forget on a multi-target night:
   loop condition with "Repeat this block" off (the condition is
   ignored);
 - dithering or Restore Guiding with no Start Guiding before the
-  exposures;
+  exposures (dithering is fine without it if the rig dithers with the
+  mount, the "Dithering without a guider" section);
 - light frames before anything points the telescope;
 - a cooled camera never warmed, or a run that ends without parking.
 

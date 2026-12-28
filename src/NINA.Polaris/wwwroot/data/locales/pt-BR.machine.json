@@ -3634,5 +3634,9 @@
   "Min size": true,
   "Sensitivity sets how deep a shadow counts as a mote. Min size and feather are a percent of the long side; feather softens the correction edge. Strength scales how much is applied. The blue circles mark what will be corrected.": true,
   "No motes": true,
-  "⚠ Dropped frames:": true
+  "⚠ Dropped frames:": true,
+  "Without a guider, dither with the mount": true,
+  "If no guider is in use, Polaris moves the mount itself. The amount is then in pixels of the main camera, and it waits only the settle time.": true,
+  "⚠ Guider not connected: the run will skip the dither.": true,
+  "⚠ Guider connected but not guiding: start guiding before the sequence.": true
 }

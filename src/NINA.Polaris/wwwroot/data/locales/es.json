@@ -5781,5 +5781,9 @@
   "Not answering. A sequence with a Safety trigger stops while it is like this.": "No responde. Una secuencia con el disparador Safety se detiene mientras siga así.",
   "A sequence with a Safety trigger or Loop While Safe stops when the monitor says unsafe or stops answering.": "Una secuencia con el disparador Safety o con Loop While Safe se detiene cuando el monitor indica que no es seguro o deja de responder.",
   "Run Alpaca Discover to find safety monitors": "Ejecute Alpaca Discover para encontrar monitores de seguridad",
-  "Take a solve frame, plate solve it and work out how far to turn the camera": "Toma un fotograma de resolución, lo resuelve y calcula cuánto girar la cámara"
+  "Take a solve frame, plate solve it and work out how far to turn the camera": "Toma un fotograma de resolución, lo resuelve y calcula cuánto girar la cámara",
+  "Without a guider, dither with the mount": "Sin guiado, hacer dither con la montura",
+  "If no guider is in use, Polaris moves the mount itself. The amount is then in pixels of the main camera, and it waits only the settle time.": "Si no se usa ningún guiado, Polaris mueve la montura por sí mismo. La cantidad se mide entonces en píxeles de la cámara principal, y solo espera el tiempo de estabilización.",
+  "⚠ Guider not connected: the run will skip the dither.": "⚠ Guiado no conectado: la ejecución omitirá el dither.",
+  "⚠ Guider connected but not guiding: start guiding before the sequence.": "⚠ Guiado conectado, pero sin guiar: inicie el guiado antes de la secuencia."
 }

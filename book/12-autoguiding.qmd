@@ -440,6 +440,34 @@ active, so dithering works the same with the native guider and with
 external PHD2. The guider must be actively guiding, and the dithered
 frame waits for settle before the next exposure or integration.
 
+### Dithering without a guider {#sec-mount-dither}
+
+If you image without guiding, for instance with short exposures or on an
+alt-azimuth mount (one that moves in height and direction, without a
+polar axis), turn on **Without a guider, dither with the mount**. The
+option is in the **Dither** panel. It belongs to the rig, and the LIVE
+tab, AUTORUN and the advanced sequencer all follow it.
+
+Polaris then sends the mount short guide pulses, the same commands a
+guider sends. Each dither goes to a random point around the one you
+started from, never farther than three times the amount you set, so the
+target stays in the frame however long the session is.
+
+- The amount is in pixels of the **main camera**. With a guider, it is in
+  pixels of the guide camera.
+- After the pulses, Polaris waits for the settle time and goes on. There
+  isn't a guide star to measure, so the settle pixels and the timeout
+  don't apply.
+- Polaris needs the focal length of the telescope, the pixel size of the
+  camera and a mount driver that takes guide pulses. If something is
+  missing, the LIVE tab says what.
+- It uses the guide rate that the mount reports, or half the sidereal
+  rate (the speed of the sky) if the mount doesn't report one.
+
+If a guider is in use, it does the dither as before. While it is looking
+for a lost star, calibrating or paused, Polaris skips the dither instead
+of moving the mount behind its back.
+
 While a dither settles, the native guider shows an ASIAIR-style
 settle readout, the live error against the settle tolerance plus a
 progress indicator, so you can watch it converge instead of guessing.

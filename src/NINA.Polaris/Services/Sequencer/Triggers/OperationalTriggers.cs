@@ -36,7 +36,8 @@ public class MeridianFlipTrigger : SequenceTrigger {
     }
 }
 
-/// <summary>Dither via the active guider every N frames captured. The node owns
+/// <summary>Dither every N frames captured: with the active guider, or with the
+/// mount when the rig allows it and no guider is in use. The node owns
 /// only the "where" (its presence in the tree) and the cadence
 /// (<see cref="EveryNFrames"/>); the dither AMOUNT and settle parameters come from
 /// the global dither config (<c>EquipmentProfile.DitherProfile</c>), so there is
@@ -56,7 +57,9 @@ public class DitherAfterNExposuresTrigger : SequenceTrigger {
         // Reads the ACTIVE guider. Testing PHD2 here meant a native-guider rig
         // never dithered: the trigger reported "not guiding" all night while
         // the guider was in fact guiding perfectly well.
-        if (EveryNFrames <= 0 || !ctx.Guider.IsConnected || !ctx.Guider.IsGuiding) return Task.FromResult(false);
+        if (EveryNFrames <= 0) return Task.FromResult(false);
+        bool byMount = ctx.Barrier?.Mount?.StandsInFor(ctx.Guider) == true;
+        if (!byMount && (!ctx.Guider.IsConnected || !ctx.Guider.IsGuiding)) return Task.FromResult(false);
         var key = $"Dither:{Id}:last";
         var last = ctx.Scratch.TryGetValue(key, out var v) ? (int)v : 0;
         if (ctx.FramesCompleted - last >= EveryNFrames) {
@@ -78,6 +81,10 @@ public class DitherAfterNExposuresTrigger : SequenceTrigger {
         ctx.Barrier.ConfigureCadence(EveryNFrames, new NINA.Polaris.Services.DitherParams(
             g.Pixels, g.RaOnly, g.SettlePixels, g.SettleTime, g.SettleTimeout));
         if (ctx.Barrier.OwnsDither) return;
+        if (ctx.Barrier.Mount is { } mount && mount.StandsInFor(ctx.Guider)) {
+            await mount.DitherAsync(g.Pixels, g.RaOnly, g.SettleTime, ct);
+            return;
+        }
         await ctx.Guider.DitherAsync(g.Pixels, g.RaOnly, g.SettlePixels, g.SettleTime, g.SettleTimeout);
     }
 }

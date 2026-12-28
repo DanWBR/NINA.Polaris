@@ -109,9 +109,11 @@ sky pixels each time. Its fields:
 To dither, Polaris asks PHD2 to nudge the mount and waits for PHD2 to
 report that the guide star has settled before the next frame
 starts.^[For integrators: Polaris sends PHD2's `dither` JSON-RPC call
-and waits for the `SettleDone` event.] When PHD2 is not guiding, the
-dither is silently skipped; a toast (a small pop-up notice) warns you
-about the skip. Guiding itself is covered in @sec-guiding.
+and waits for the `SettleDone` event.] When the guider is not guiding,
+the dither is skipped, and the panel warns you about it before the run.
+If you image without a guider, turn on **Without a guider, dither with
+the mount** (@sec-mount-dither). Guiding itself is covered in
+@sec-guiding.
 
 ## Meridian flip
 
@@ -195,9 +197,9 @@ in the SKY tab before queuing.
 **Plate solve fails after the slew.** See the slew-and-center
 troubleshooting notes in @sec-sky-explorer.
 
-**Dither does not fire.** PHD2 is not guiding; check the status in the
-GUIDE tab. The sequence engine silently skips the dither when PHD2 is
-not ready, and a toast warning surfaces it.
+**Dither does not fire.** The guider is not guiding; check the status in
+the GUIDE tab. If you don't use a guider, turn on **Without a guider,
+dither with the mount** in the **Dither** panel.
 
 **The meridian flip hangs at "Slewing".** Your mount may not auto-flip
 on a slew back to the target; some mounts need an explicit pier-side

@@ -1400,6 +1400,11 @@ public class EquipmentProfile {
     /// reduced, the subs written to disk are always full resolution.</para></summary>
     public int LiveStackBinning { get; set; } = 0;
 
+    /// <summary>When a dither comes due and no guider is in use, dither by
+    /// sending guide pulses to the mount. Applies to LIVE, AUTORUN and the
+    /// advanced sequencer. See <see cref="MountDitherService"/>.</summary>
+    public bool DitherWithMount { get; set; } = false;
+
     /// <summary>Per-pixel kappa-sigma outlier rejection on the live stack:
     /// drop cosmic rays, satellite and plane trails, and warm pixels that the
     /// session's drift walks across the field instead of folding them into the

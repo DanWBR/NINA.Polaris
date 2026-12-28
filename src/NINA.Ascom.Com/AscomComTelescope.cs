@@ -222,6 +222,13 @@ public sealed class AscomComTelescope : ITelescope, IDisposable {
     public bool IsPulseGuiding => _driver != null
         && _disp.Invoke<bool>(() => SafeGet(() => (bool)_driver!.IsPulseGuiding)).Result;
 
+    /// <summary>ASCOM reports the guide rates in degrees per second.</summary>
+    public (double Ra, double Dec)? GuideRateArcsecPerSec => _driver == null || !_canPulseGuide ? null
+        : _disp.Invoke<(double, double)?>(() => {
+            try { return ((double)_driver!.GuideRateRightAscension * 3600, (double)_driver.GuideRateDeclination * 3600); }
+            catch { return null; }   // optional in ASCOM
+        }).Result;
+
     /// <summary>ASCOM PulseGuide(GuideDirections, int ms). The ASCOM
     /// GuideDirections enum values (0=N,1=S,2=E,3=W) match ours exactly, so we
     /// pass the int through. Used by the native autoguider.</summary>

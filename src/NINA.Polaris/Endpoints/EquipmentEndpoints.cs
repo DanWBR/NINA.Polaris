@@ -429,6 +429,7 @@ public static class EquipmentEndpoints {
                 // the accumulator geometry.
                 if (update.LiveStackBinning is 0 or 1 or 2 or 4)
                     r.LiveStackBinning = update.LiveStackBinning;
+                r.DitherWithMount = update.DitherWithMount;
                 // New guide-scope metadata fields (RIGS tab card).
                 // Defensive: clamp aperture to a sane lower bound so
                 // a stray zero doesn't blow up the f-ratio calc on the UI.
