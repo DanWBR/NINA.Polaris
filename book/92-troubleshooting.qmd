@@ -200,7 +200,7 @@ Alignment is failing on every frame after the first, meaning the
 first frame's reference stars cannot be matched to later frames.
 Causes:
 
-- field rotation (you slewed during the stack): reset and restart;
+- you slewed to another target during the stack: reset and restart;
 - focus drifted hard, so stars are too bloated to detect: reset and
   refocus;
 - the first frame had unusual lighting (a satellite or plane)

@@ -283,7 +283,7 @@ public class BatchStackingService {
                     AffineTransform? t;
                     if (i == refIdx) { t = AffineTransform.Identity; }
                     else {
-                        t = StarMatcher.Match(refStars, frames[i].Stars);
+                        t = FrameRegistration.Register(refStars, frames[i].Stars, W, H);
                         if (t == null) {
                             _logger.LogWarning("Drop frame {File}: alignment failed", frames[i].Name);
                             dzDropped++;
@@ -420,7 +420,7 @@ public class BatchStackingService {
                     keptNames.Add(frames[i].Name);
                     totalExposure += frames[i].Exposure;
                 } else {
-                    var transform = StarMatcher.Match(refStars, frames[i].Stars);
+                    var transform = FrameRegistration.Register(refStars, frames[i].Stars, W, H);
                     if (transform == null) {
                         _logger.LogWarning("Drop frame {File}: alignment failed", frames[i].Name);
                         dropped++;

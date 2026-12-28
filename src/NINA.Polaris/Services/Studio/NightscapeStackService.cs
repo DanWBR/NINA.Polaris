@@ -138,8 +138,8 @@ public class NightscapeStackService {
                 bool aligned = i == 0;
                 if (i != 0) {
                     var stars = detector.Detect(Luminance(data, w, h, pattern), w, h);
-                    t = StarMatcher.Match(refStars, stars);
-                    if (t == null) t = StarMatcher.Match(refStars, stars, maxSearchRadius: 250.0);
+                    t = StarMatcher.Match(refStars, stars)
+                        ?? FrameRegistration.Register(refStars, stars, w, h, maxShift: 250);
                     aligned = t != null;
                 }
                 if (aligned) {

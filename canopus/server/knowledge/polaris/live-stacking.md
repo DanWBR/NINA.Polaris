@@ -59,6 +59,18 @@ that, a frame more than 50 px out could be matched to the wrong stars
 by coincidence and leave a faint ghost copy of the field in the stack,
 seen as repeated stars arranged along an arc.
 
+If the frames stop for a while (cloud, an autofocus run, a pause), the
+field may have turned by several degrees when they come back, mainly on
+an alt-azimuth mount (one that moves in height and direction, without a
+polar axis). Polaris then looks for the field at any rotation, by
+comparing the distances between stars, which don't change when the
+field turns. So the stack goes on, and you don't need a **Reset**. This
+search needs at least 8 stars that both frames have.
+
+On an alt-azimuth mount the field also turns while each frame is being
+exposed, and alignment can't undo that. If the stars in the corners come
+out as short arcs, use shorter exposures.
+
 Every alignment is also checked against the whole frame before it is
 used. Three or four stars can line up with reference stars by chance,
 for instance on a frame where cloud left only a handful of real stars

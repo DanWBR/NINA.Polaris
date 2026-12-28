@@ -1849,7 +1849,42 @@ public class LiveStackingService {
                 return true;
             }
         }
-        return false;
+        return TryAlignAtAnyRotation(stars, mayFlip, out usedFlipped, out used, out warp);
+    }
+
+    /// <summary>
+    /// The last resort for a frame with plenty of stars that didn't register:
+    /// look for the field at any rotation.
+    ///
+    /// <para>The searches above follow the rotation from one frame to the next,
+    /// so they carry it as far as it goes, but only in small steps. If frames
+    /// stop for a while (cloud, an autofocus run, a pause), the field of an
+    /// alt-az mount keeps turning, by several degrees in a few minutes near the
+    /// zenith. After a step of 8 degrees every frame was dropped until a Reset.
+    /// The same goes for a camera that somebody turned.</para>
+    /// </summary>
+    private bool TryAlignAtAnyRotation(List<DetectedStar> stars, bool mayFlip, out bool usedFlipped,
+                                       out AffineTransform? used, out PolynomialWarp? warp) {
+        usedFlipped = false;
+        used = null;
+        warp = null;
+        if (_referenceStars == null || stars.Count < WideMatchMinStars || _referenceStars.Count < WideMatchMinStars)
+            return false;
+        var t = StarMatcher.MatchAnyRotation(_referenceStars, stars, WideMatchMinVotes);
+        if (t != null) t = Supported(t, stars, "any-rotation");
+        if (t == null) return false;
+
+        // A turn close to 180 degrees from where the session was is the other
+        // side of a meridian flip; anything else is the same side, rotated.
+        double turned = NormalizeDeg(RotationDeg(t) - (_lastAligned != null ? RotationDeg(_lastAligned) : 0));
+        usedFlipped = mayFlip && Math.Abs(turned) > 135;
+        if (usedFlipped) _lastAlignedFlipped = t; else _lastAligned = t;
+        _logger.LogInformation(
+            "Live stack: frame aligned by the search over all rotations, {Turned:F1} deg from the last aligned frame "
+            + "({Deg:F1} from the reference), dx={Tx:F0} dy={Ty:F0} px", turned, RotationDeg(t), t.Tx, t.Ty);
+        used = t;
+        warp = RefineWarp(stars, t);
+        return true;
     }
 
     /// <summary>

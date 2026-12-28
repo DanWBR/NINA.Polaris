@@ -263,7 +263,7 @@ public class ChannelCombineService {
                     // but does not relax the tight per-pair tolerance
                     // used after pre-alignment, so admitting a larger
                     // window does not re-introduce false pairings.
-                    var t = StarMatcher.Match(refStars, stars, maxSearchRadius: 500);
+                    var t = FrameRegistration.Register(refStars, stars, W, H, maxShift: 500);
                     if (t == null) {
                         throw new InvalidOperationException(
                             $"Could not register channel '{inputs[i].Variable}' to " +
@@ -525,7 +525,7 @@ public class ChannelCombineService {
                 $"OSC dual-band register found too few stars (Ha+OIII: {refStars.Count}, " +
                 $"SII+OIII: {curStars.Count}); need at least 5 in each red-line plane.");
         }
-        var t = StarMatcher.Match(refStars, curStars, maxSearchRadius: 500)
+        var t = FrameRegistration.Register(refStars, curStars, W, H, maxShift: 500)
             ?? throw new InvalidOperationException(
                 "Could not register the SII+OIII master to the Ha+OIII master " +
                 "(StarMatcher found too few matched stars).");
