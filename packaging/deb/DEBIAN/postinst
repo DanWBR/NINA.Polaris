@@ -203,6 +203,7 @@ RAMLOG
         chmod 0755 /opt/polaris/bin/polaris-sshkeys.sh 2>/dev/null || true
         chmod 0755 /opt/polaris/bin/polaris-diagnostics-dump.sh 2>/dev/null || true
         chmod 0755 /opt/polaris/bin/polaris-sdk-symlinks.sh 2>/dev/null || true
+        chmod 0755 /opt/polaris/bin/polaris-memory-reserve.sh 2>/dev/null || true
         chmod 0755 /opt/polaris/bin/polaris-solverdb-install.sh 2>/dev/null || true
         # ExecStart of polaris-indiweb.service, the unit that keeps indi-web
         # (and therefore indiserver and every driver) out of polaris.service's

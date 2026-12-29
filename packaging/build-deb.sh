@@ -214,6 +214,9 @@ fi
 if [ -f "$BUILD_DIR/opt/polaris/bin/polaris-sdk-symlinks.sh" ]; then
     chmod 0755 "$BUILD_DIR/opt/polaris/bin/polaris-sdk-symlinks.sh"
 fi
+if [ -f "$BUILD_DIR/opt/polaris/bin/polaris-memory-reserve.sh" ]; then
+    chmod 0755 "$BUILD_DIR/opt/polaris/bin/polaris-memory-reserve.sh"
+fi
 if [ -f "$BUILD_DIR/opt/polaris/bin/polaris-self-update.sh" ]; then
     chmod 0755 "$BUILD_DIR/opt/polaris/bin/polaris-self-update.sh"
 fi
