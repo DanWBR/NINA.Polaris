@@ -201,6 +201,7 @@ public class ImageWriterService {
                 // so a misbehaving subscriber never fails the capture.
                 try { _owner.ImageSaved?.Invoke(Path); }
                 catch (Exception ex) { _owner._logger.LogDebug(ex, "ImageSaved handler threw"); }
+                FileCacheRelease.InBackground(Path, _owner._logger);
                 return Path;
             } catch (Exception ex) {
                 _owner._logger.LogError(ex, "Failed to save {Path}", Path);

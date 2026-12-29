@@ -225,7 +225,10 @@ public sealed class SerFileWriter : IDisposable {
             // Out of space while finishing: the frames and the count are on
             // disk, which is what a reader needs.
             System.Diagnostics.Debug.WriteLine("SER trailer write failed: " + ex.Message);
-        } finally { _fs.Dispose(); }
+        } finally {
+            _fs.Dispose();
+            FileCacheRelease.InBackground(_fs.Name);
+        }
     }
 }
 

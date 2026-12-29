@@ -528,6 +528,8 @@ public sealed class StoragePushService : BackgroundService {
             try {
                 await EnsureConnectedAsync(cts.Token);
                 await _target!.UploadAsync(item.LocalPath, item.RelPath, cts.Token, progress);
+                // Sending it read the whole file back into memory.
+                FileCacheRelease.InBackground(item.LocalPath, _svc._logger);
                 Uploaded++;
                 LastUploadUtc = DateTime.UtcNow;
                 LastError = null;
