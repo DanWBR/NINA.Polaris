@@ -125,12 +125,14 @@ public class LiveStackTriggers {
     public int CheckpointEveryNFrames { get; set; }
 
     /// <summary>Save a checkpoint every this many minutes of integration
-    /// time (frozen while paused). 0 = disabled.</summary>
-    public int CheckpointEveryMinutes { get; set; }
+    /// time (frozen while paused). 0 = disabled. On for a new rig, so that a
+    /// crash or a power cut costs minutes and not the stack; by time because a
+    /// cadence in frames would write all the time with subs of 1 s.</summary>
+    public int CheckpointEveryMinutes { get; set; } = 10;
 
     /// <summary>Keep only the most recent N checkpoint files per session
     /// on disk; older ones are pruned as new ones land. 0 = keep all.</summary>
-    public int CheckpointKeepLast { get; set; } = 5;
+    public int CheckpointKeepLast { get; set; } = 2;
 
     /// <summary>Stop the LIVE capture loop automatically once the
     /// cumulative stack SNR reaches the rig's Target SNR. Off by default;

@@ -2062,9 +2062,10 @@
                     </details>
 
                     <!-- Partial-stack checkpoints: its own collapsible groupbox,
-                         opens when a cadence or auto-stop is set. -->
+                         opens when a cadence in frames or auto-stop is set.
+                         The one in minutes is on by default. -->
                     <details class="livestack-triggers"
-                             :open="liveStackTriggers.checkpointEveryNFrames > 0 || liveStackTriggers.checkpointEveryMinutes > 0 || liveStackTriggers.autoStopAtTargetSnr">
+                             :open="liveStackTriggers.checkpointEveryNFrames > 0 || liveStackTriggers.autoStopAtTargetSnr">
                         <summary>💾 <span x-text="$t('Partial-stack checkpoints')"></span></summary>
                         <fieldset class="livestack-triggers-block">
                             <p class="hint" style="margin:0 0 6px 0; font-size:11px"

@@ -619,8 +619,8 @@ function ninaApp() {
             // Partial-stack checkpoints (save the running stack on a cadence)
             // + auto-stop when the stack reaches Target SNR.
             checkpointEveryNFrames: 0,
-            checkpointEveryMinutes: 0,
-            checkpointKeepLast: 5,
+            checkpointEveryMinutes: 10,
+            checkpointKeepLast: 2,
             autoStopAtTargetSnr: false
         },
         // LSPP-3 + LSPP-6: per-frame pre-processing settings. Local
