@@ -425,7 +425,11 @@ function ninaApp() {
             commits: [],   // changelog: [{ sha, subject, body }] since installed version
             assetName: '', assetSize: 0,
             installing: false, done: false,
-            progress: '', error: '', pct: 0, phase: '',  // pct/phase drive the install progress bar
+            progress: '', error: '', pct: 0,
+            // The install being followed: 'send' | 'download' | 'install' | 'restart',
+            // the bytes the host reports, and when it began.
+            step: '', received: 0, total: 0, startedAt: 0, now: 0,
+            seen: (function () { try { return localStorage.getItem('polaris.updateSeen') || ''; } catch (e) { return ''; } })(),
             // Offline "relay" update: SBC has no internet but the client
             // (phone on 4G/5G) does. The browser reads the release metadata
             // from GitHub (CORS-allowed JSON), the user downloads the .deb on
@@ -6109,6 +6113,7 @@ function ninaApp() {
             // refresh. No-ops where self-update is unsupported (supported:false → hidden).
             this.checkUpdate();
             setInterval(() => this.checkUpdate(), 60 * 60 * 1000);
+            this._updResume();
 
             // NET-1: kick the throughput meter immediately. WS opens
             // moments later, by the time the first frames flow the
@@ -52840,29 +52845,103 @@ function ninaApp() {
             if (inCode) html += '</code></pre>';
             return html;
         },
-        // ─── Install progress bar ────────────────────────────────────────
-        // The server gives no real percentage: it blocks on the apt download,
-        // installs, then the service restarts and we poll for the version to
-        // change. So we drive an *eased* bar with two ceilings, it creeps
-        // toward 50% during download/install, toward 95% once the restart/poll
-        // phase begins, then snaps to 100% on success. It always moves (so it
-        // doesn't look hung) without ever claiming progress we can't verify.
-        _updProgStart() {
-            if (this._updProgTimer) clearInterval(this._updProgTimer);
-            this.update.pct = 2;
-            this.update._restarting = false;
-            this._updProgTimer = setInterval(() => {
-                if (!this.update.installing) { this._updProgStop(); return; }
-                const cap = this.update._restarting ? 95 : 50;
-                // Ease toward the ceiling, slowing as it approaches.
-                this.update.pct = Math.min(cap,
-                    this.update.pct + Math.max(0.25, (cap - this.update.pct) * 0.05));
-            }, 500);
+        // The notice of the field screen. Closing it is per version.
+        basicUpdateNotice() {
+            return this.update.available && !this.update.installing && this.basicScreen === 'preview'
+                && this.update.seen !== this.update.latestVersion && !this.basicSessionBusy();
         },
-        _updProgRestart() { this.update._restarting = true; },
-        _updProgDone() { this._updProgStop(); this.update.pct = 100; },
-        _updProgStop() {
+        updateNoticeClose() {
+            this.update.seen = this.update.latestVersion;
+            try { localStorage.setItem('polaris.updateSeen', this.update.seen); } catch (e) { }
+        },
+
+        // The steps of the install that is running, for the dialog.
+        updSteps() {
+            const u = this.update, mb = b => (b / 1048576).toFixed(0);
+            const first = u.step === 'send' || u.relayUploading
+                ? { key: 'send', label: this._t('Send the package to the host') }
+                : { key: 'download', label: this._t('Download') };
+            const list = [first, { key: 'install', label: this._t('Install') },
+                                 { key: 'restart', label: this._t('Restart Polaris') }];
+            const at = Math.max(0, list.findIndex(s => s.key === u.step));
+            const sec = Math.max(0, Math.round((u.now - u.startedAt) / 1000));
+            return list.map((s, i) => ({
+                ...s,
+                state: i < at ? 'done' : (i === at ? 'now' : 'next'),
+                detail: i !== at ? ''
+                    : (s.key === 'download' && u.total > 0 ? mb(u.received) + ' / ' + mb(u.total) + ' MB'
+                    : Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'))
+            }));
+        },
+
+        // A page that opens while the host is installing picks the dialog up
+        // again: a phone drops the page as soon as another app needs the memory.
+        async _updResume() {
+            let was = '';
+            try { was = localStorage.getItem('polaris.updating') || ''; } catch (e) { }
+            try {
+                const p = await this.apiGet('/api/update/progress');
+                const running = ['downloading', 'starting', 'extracting', 'stopping', 'installing'].includes(p.phase)
+                    && (!p.at || Date.now() - Date.parse(p.at) < 600000);
+                const v = (await this.apiGet('/api/system/status')).version || '';
+                if (running && !this.update.installing) {
+                    this.openUpdateModal();
+                    this.update.installing = true;
+                    this._updProgStart(p.phase === 'downloading' ? 'download' : 'install');
+                    this._pollUpdateComplete(v, Date.now());
+                } else if (was) {
+                    localStorage.removeItem('polaris.updating');
+                    if (v && v !== was) this.toast(this._t('Polaris was updated to v{version}', { version: v.split('.').slice(0, 3).join('.') }), 'success', 8000);
+                }
+            } catch (e) { /* the next load asks again */ }
+        },
+
+        // The screen going off would freeze the page that follows the install.
+        async _updKeepAwake(on) {
+            try {
+                if (on && !this._updWake) this._updWake = await navigator.wakeLock.request('screen');
+                else if (!on && this._updWake) { const w = this._updWake; this._updWake = null; await w.release(); }
+            } catch (e) { this._updWake = null; /* not every browser has it */ }
+        },
+
+        // ─── Install progress bar ────────────────────────────────────────
+        // The download is real: the host says how many bytes it has. Installing
+        // and restarting are not measurable, so the bar eases toward a ceiling
+        // per step and only reaches 100% when the new version answers.
+        _updProgStart(step = 'download') {
+            if (this._updProgTimer) clearInterval(this._updProgTimer);
+            const u = this.update;
+            u.pct = 2; u.step = step; u.received = 0; u.total = 0;
+            u.startedAt = u.now = Date.now();
+            try { localStorage.setItem('polaris.updating', this.appVersion || '?'); } catch (e) { }
+            this._updKeepAwake(true);
+            let tick = 0;
+            this._updProgTimer = setInterval(() => {
+                if (!u.installing) { this._updProgStop(); return; }
+                u.now = Date.now();
+                if (u.step === 'download' && (++tick % 2)) this._updProgDownload();
+                const cap = u.step === 'restart' ? 97 : (u.step === 'install' ? 85 : 60);
+                u.pct = u.step === 'download' && u.total > 0
+                    ? Math.max(2, 60 * u.received / u.total)
+                    : Math.min(cap, Math.max(u.pct, u.step === 'install' ? 60 : 2) + Math.max(0.25, (cap - u.pct) * 0.05));
+            }, 1000);
+        },
+        async _updProgDownload() {
+            if (this._updProgAsking) return;
+            this._updProgAsking = true;
+            try {
+                const p = await this.apiGet('/api/update/progress', { timeout: 4000 });
+                if (p.phase === 'downloading') { this.update.received = p.received || 0; this.update.total = p.total || 0; }
+            } catch (e) { /* the next second asks again */ }
+            this._updProgAsking = false;
+        },
+        _updProgInstall() { this.update.step = 'install'; },
+        _updProgDone() { this._updProgStop(true); this.update.pct = 100; },
+        // Installed: the note stays, so the page can say so after it reloads.
+        _updProgStop(installed = false) {
             if (this._updProgTimer) { clearInterval(this._updProgTimer); this._updProgTimer = null; }
+            if (!installed) try { localStorage.removeItem('polaris.updating'); } catch (e) { }
+            this._updKeepAwake(false);
         },
         // UPDGATE: ask what a restart would interrupt BEFORE committing.
         // Installing restarts the service, and on 2026-07-31 that happened
@@ -52930,7 +53009,7 @@ function ninaApp() {
                 // (Comparing against the old version is scheme-agnostic, the
                 // status 'version' string need not equal the GitHub tag.)
                 this.update.progress = 'Restarting service and applying update…';
-                this._updProgRestart();
+                this._updProgInstall();
                 this._pollUpdateComplete(this.appVersion || '', Date.now());
             } catch (e) {
                 this.update.error = 'Install request failed: ' + (e.message || e);
@@ -52955,15 +53034,17 @@ function ninaApp() {
                         : 'If the old version is still running, check /tmp/polaris-update.log on the host.');
                 return;
             }
-            // Windows: the worker reports each phase, and a failure (with the
+            // The host reports where the install is, and a failure (with the
             // old version back up) would otherwise look like a slow install
             // until the timeout above.
-            if (this.update.platform === 'windows') {
+            {
                 try {
                     const pr = await this.apiFetch('/api/update/progress', { timeout: 4000 });
                     if (pr.ok) {
                         const p = await pr.json();
-                        const fresh = p && p.at && Date.parse(p.at) >= startedAt - 5000;
+                        // Only the Windows worker leaves a file behind, with a time on it.
+                        const fresh = p && (!p.at || Date.parse(p.at) >= startedAt - 5000);
+                        if (fresh && p.phase === 'installing' && this.update.step === 'download') this._updProgInstall();
                         if (fresh && p.message) this.update.progress = p.message;
                         if (fresh && (p.phase === 'failed' || p.phase === 'rolled-back')) {
                             this.update.installing = false;
@@ -52972,7 +53053,7 @@ function ninaApp() {
                             return;
                         }
                     }
-                } catch (e) { /* server down mid-swap, keep polling */ }
+                } catch (e) { if (this.update.step === 'install') this.update.step = 'restart'; }
             }
             try {
                 const r = await this.apiFetch('/api/system/status');
@@ -53125,7 +53206,7 @@ function ninaApp() {
                     return;
                 }
                 this.update.progress = 'Restarting service and applying…';
-                this._updProgRestart();
+                this._updProgInstall();
                 this._pollUpdateComplete(this.appVersion || '', Date.now());
             } catch (e) {
                 this.update.error = 'Install request failed: ' + (e.message || e);
@@ -53234,7 +53315,7 @@ function ninaApp() {
             this.update.error = '';
             this.update.installing = true;
             this.update.progress = 'Uploading the package to your SBC…';
-            this._updProgStart();
+            this._updProgStart('send');
             try {
                 const headers = {
                     'Content-Type': 'application/octet-stream',
@@ -53258,7 +53339,7 @@ function ninaApp() {
                     return;
                 }
                 this.update.progress = 'Restarting service and applying update…';
-                this._updProgRestart();
+                this._updProgInstall();
                 this._pollUpdateComplete(this.appVersion || '', Date.now());
             } catch (e) {
                 let msg = 'Upload failed: ' + (e.message || e);

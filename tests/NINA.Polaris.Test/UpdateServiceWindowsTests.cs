@@ -163,6 +163,49 @@ public class UpdateServiceWindowsTests {
         Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
     };
 
+    // A body that looks at the reported progress each time it is read.
+    private sealed class WatchedBody(byte[] data, Action read) : MemoryStream(data) {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) {
+            read();
+            return base.ReadAsync(buffer, ct);
+        }
+    }
+
+    [Test]
+    public async Task TheDownloadReportsItsBytesAndAFailureItsReason() {
+        var data = new byte[500_000];
+        var seen = new List<UpdateProgress>();
+        UpdateService svc = null!;
+        svc = Make(r => r.RequestUri!.AbsolutePath == "/ok"
+            ? new HttpResponseMessage { Content = new StreamContent(new WatchedBody(data,
+                () => seen.Add(svc.ProgressAsync(default).Result))) { Headers = { ContentLength = data.Length } } }
+            : new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        svc.WindowsOverride = false;
+        var file = Path.Combine(_root, "p.deb");
+
+        Assert.That((await svc.ProgressAsync(default)).Phase, Is.EqualTo("idle"));
+        Assert.That((await svc.DownloadAndStageAsync("http://x/ok", "p", file, default)).ok, Is.True);
+        Assert.That(new FileInfo(file).Length, Is.EqualTo(data.Length));
+        Assert.That(seen.Select(p => p.Phase), Is.All.EqualTo("downloading"));
+        Assert.That(seen.Select(p => p.Total), Is.All.EqualTo(data.Length));
+        Assert.That(seen.Select(p => p.Received), Is.Ordered);
+        Assert.That(seen[^1].Received, Is.EqualTo(data.Length));
+
+        Assert.That((await svc.DownloadAndStageAsync("http://x/gone", "p", file, default)).ok, Is.False);
+        var p = await svc.ProgressAsync(default);
+        Assert.That((p.Phase, p.Message), Is.EqualTo(("failed", "Download failed: HTTP 404")));
+    }
+
+    [TestCase("failed", "failed")]
+    [TestCase("activating", "idle")]
+    [TestCase("inactive", "idle")]
+    public async Task APackageThatDidNotInstallIsReported(string unit, string phase) {
+        var svc = Make();
+        svc.WindowsOverride = false;
+        svc.UpdaterUnitState = _ => Task.FromResult(unit);
+        Assert.That((await svc.ProgressAsync(default)).Phase, Is.EqualTo(phase));
+    }
+
     private sealed class Factory : IHttpClientFactory {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _script;
         public Factory(Func<HttpRequestMessage, HttpResponseMessage> script) { _script = script; }

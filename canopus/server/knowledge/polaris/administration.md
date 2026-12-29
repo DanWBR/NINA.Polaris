@@ -136,6 +136,11 @@ modal with the release details: version, publish date, the matched
 `.deb` file and its size, the full release notes, and a link to the
 release page.
 
+On a phone in Field Mode, the notice appears on the Preview screen and a
+green dot marks the gear. If you close the notice, it stays closed for that
+version. The update is then the first card of **Setup**, and you can install
+it from there, holding the phone in either direction.
+
 The update modal on a Raspberry Pi 5: release notes for the matched `arm64` package, with **Download & install** one click away.
 
 Click **Download & install** and Polaris downloads the
@@ -144,8 +149,14 @@ address is resolved on the host from GitHub, never supplied by the
 browser), stages it, and hands it to a short-lived helper service
 that installs it with root rights. The service restarts on the new
 version, and the browser polls until the host reports it, then
-reloads itself. Leave the page open; the whole cycle takes from a
-few seconds to a couple of minutes on a Pi.
+reloads itself.
+
+The dialog follows the install in three steps: download, with the
+megabytes that arrived, install, and restart. If the package doesn't
+install, it says so. The whole cycle takes from a few seconds to a couple
+of minutes on a Pi. You can close the page, because the install goes on
+without it, and if you open Polaris again in the middle, the dialog comes
+back.
 
 There is no password prompt because the `.deb` installs a
 tightly-scoped PolicyKit rule (PolicyKit is the Linux mechanism that lets an unprivileged program perform specific privileged actions. The rule at `/etc/polkit-1/rules.d/50-polaris-update.rules` allows the `polaris` system user to start exactly one thing: the `polaris-self-update.service` unit. The same pattern authorizes the power, clock, and WiFi actions. The install runs in its own systemd unit so it survives the restart of the main Polaris service that the package itself triggers.) that authorizes only the update

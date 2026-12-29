@@ -538,7 +538,7 @@ public partial class UpdateService {
     /// browser's fetch timeout, and if the client aborts we do not want to kill
     /// an in-progress install (it left the staged .deb half-written). Bound it by
     /// its own 10-minute timeout instead.</para></summary>
-    private async Task<(bool ok, string? error)> DownloadAndStageAsync(string assetUrl, string? assetName,
+    internal async Task<(bool ok, string? error)> DownloadAndStageAsync(string assetUrl, string? assetName,
             string stagePath, CancellationToken ct) {
         using var dlCts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var dlToken = dlCts.Token;
@@ -549,17 +549,30 @@ public partial class UpdateService {
             using var dl = new HttpRequestMessage(HttpMethod.Get, assetUrl);
             dl.Headers.UserAgent.ParseAdd("NINA.Polaris-Updater");
             using var resp = await http.SendAsync(dl, HttpCompletionOption.ResponseHeadersRead, dlToken);
-            if (!resp.IsSuccessStatusCode)
-                return (false, $"Download failed: HTTP {(int)resp.StatusCode}");
-            await using (var fs = File.Create(stagePath))
-                await resp.Content.CopyToAsync(fs, dlToken);
+            if (!resp.IsSuccessStatusCode) {
+                _progress = new UpdateProgress("failed", $"Download failed: HTTP {(int)resp.StatusCode}");
+                return (false, _progress.Message);
+            }
+            long total = resp.Content.Headers.ContentLength ?? 0, received = 0;
+            _progress = new UpdateProgress("downloading", null, 0, total);
+            var buf = new byte[128 * 1024];
+            await using (var body = await resp.Content.ReadAsStreamAsync(dlToken))
+            await using (var fs = File.Create(stagePath)) {
+                int n;
+                while ((n = await body.ReadAsync(buf, dlToken)) > 0) {
+                    await fs.WriteAsync(buf.AsMemory(0, n), dlToken);
+                    received += n;
+                    _progress = new UpdateProgress("downloading", null, received, total);
+                }
+            }
             _logger.LogInformation("Update: downloaded {Asset} ({Bytes} bytes) to {Path}",
                 assetName, new FileInfo(stagePath).Length, stagePath);
             return (true, null);
         } catch (Exception ex) {
             _logger.LogWarning(ex, "Update download failed");
             try { File.Delete(stagePath); } catch { }
-            return (false, "Download failed: " + ex.Message);
+            _progress = new UpdateProgress("failed", "Download failed: " + ex.Message);
+            return (false, _progress.Message);
         }
     }
 
@@ -728,16 +741,49 @@ public partial class UpdateService {
                         + "(50-polaris-update.rules) may be missing, reinstall the .deb."
                     : $"Install launch failed (exit {proc.ExitCode}). {stderr}".Trim();
                 _logger.LogWarning("Update install launch failed: {Err}", msg);
+                _progress = new UpdateProgress("failed", msg);
                 return (false, msg);
             }
 
             _logger.LogInformation("Update: install unit started; service will restart on completion.");
+            _progress = new UpdateProgress("installing");
             return (true, null);
         } catch (Exception ex) {
             try { File.Delete(DebStagePath); } catch { }
             _logger.LogWarning(ex, "Update install launch error");
+            _progress = new UpdateProgress("failed", "Install launch error: " + ex.Message);
             return (false, "Install launch error: " + ex.Message);
         }
+    }
+
+    // What the install this process started is doing. The process that comes back
+    // on the new version starts from idle, which is how a page tells them apart.
+    private volatile UpdateProgress _progress = new("idle");
+
+    /// <summary>State of the updater unit, as systemd names it. Replaced by the tests.</summary>
+    internal Func<CancellationToken, Task<string>> UpdaterUnitState = async ct =>
+        (await RunCaptureAsync("systemctl",
+            ["show", "-p", "ActiveState", "--value", "polaris-self-update.service"], ct)).Trim();
+
+    /// <summary>Where the running install is, for the page that follows it.</summary>
+    public async Task<UpdateProgress> ProgressAsync(CancellationToken ct) {
+        var p = _progress;
+        if (WindowsProgress() is { } w) {
+            string? Text(string name) => w.TryGetProperty(name, out var v) ? v.GetString() : null;
+            var phase = Text("phase") ?? "idle";
+            return new UpdateProgress(phase, Text("message"), phase == "downloading" ? p.Received : 0,
+                                      phase == "downloading" ? p.Total : 0, Text("at"));
+        }
+        if (p.Phase is "downloading" or "failed") return p;
+        // The package manager runs in a unit of its own. When it gives up, this
+        // process is either still here or back on the old version, and nothing
+        // else would tell the page before it stops waiting.
+        try {
+            if (await UpdaterUnitState(ct) == "failed")
+                return new UpdateProgress("failed",
+                    "The package did not install. The reason is in /tmp/polaris-update.log on the host.");
+        } catch (Exception ex) { _logger.LogDebug(ex, "Could not read the updater unit"); }
+        return p;
     }
 
     /// <summary>Lightweight, internet-free host facts the browser needs to drive
@@ -752,6 +798,12 @@ public partial class UpdateService {
         Repo = Repo
     };
 }
+
+/// <summary>The install that is running. <paramref name="Phase"/> is idle,
+/// downloading, installing or failed, plus the ones the Windows worker reports;
+/// the byte counts are only there while downloading.</summary>
+public sealed record UpdateProgress(string Phase, string? Message = null, long Received = 0, long Total = 0,
+                                    string? At = null);
 
 /// <summary>Offline host facts for the browser-relay update flow (no network).</summary>
 public class UpdateLocalInfo {

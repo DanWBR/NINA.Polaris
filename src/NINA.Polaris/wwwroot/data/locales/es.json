@@ -5829,5 +5829,15 @@
   "indi-web panel (profiles, remote and custom drivers)": "Panel de indi-web (perfiles, drivers remotos y personalizados)",
   "This is the profile of the active rig: what you pick is added to the drivers it has.": "Este es el perfil del rig activo: lo que elijas se añade a los drivers que ya tiene.",
   "Review what Polaris found, then create the INDI profile. Anything left as Skip is not added, and you can still add it by hand in RIGS, INDI Drivers.": "Revisa lo que Polaris encontró y crea el perfil INDI. Lo que quede en Omitir no se añade, y aún puedes añadirlo a mano en RIGS, Drivers INDI.",
-  "Restarts a single wedged INDI driver (e.g. a camera that stopped delivering frames) without dropping the others, after repeated capture timeouts, rate-limited. To start, stop, or restart a driver by hand, use the list above.": "Reinicia solo el driver INDI bloqueado (por ejemplo, una cámara que dejó de entregar imágenes), sin afectar a los demás, tras varios tiempos de espera agotados y con un límite de intentos. Para iniciar, detener o reiniciar un driver a mano, usa la lista de arriba."
+  "Restarts a single wedged INDI driver (e.g. a camera that stopped delivering frames) without dropping the others, after repeated capture timeouts, rate-limited. To start, stop, or restart a driver by hand, use the list above.": "Reinicia solo el driver INDI bloqueado (por ejemplo, una cámara que dejó de entregar imágenes), sin afectar a los demás, tras varios tiempos de espera agotados y con un límite de intentos. Para iniciar, detener o reiniciar un driver a mano, usa la lista de arriba.",
+  "Update to v{version}": "Actualizar a la v{version}",
+  "v{latest} is available. This host runs v{current}.": "La v{latest} está disponible. Este host usa la v{current}.",
+  "Send the package to the host": "Enviar el paquete al host",
+  "Restart Polaris": "Reiniciar Polaris",
+  "Polaris was updated to v{version}": "Polaris se actualizó a la v{version}",
+  "This page reloads by itself on the new version. If you close it, the install goes on.": "Esta página se recarga sola en la versión nueva. Si la cierras, la instalación continúa.",
+  "View & install": "Ver e instalar",
+  "Check for updates": "Buscar actualizaciones",
+  "→ new": "→ nueva",
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "El paquete no se instaló. El motivo está en /tmp/polaris-update.log, en el host."
 }

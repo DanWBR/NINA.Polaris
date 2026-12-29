@@ -3679,5 +3679,15 @@
   "indi-web panel (profiles, remote and custom drivers)": true,
   "This is the profile of the active rig: what you pick is added to the drivers it has.": true,
   "Review what Polaris found, then create the INDI profile. Anything left as Skip is not added, and you can still add it by hand in RIGS, INDI Drivers.": true,
-  "Restarts a single wedged INDI driver (e.g. a camera that stopped delivering frames) without dropping the others, after repeated capture timeouts, rate-limited. To start, stop, or restart a driver by hand, use the list above.": true
+  "Restarts a single wedged INDI driver (e.g. a camera that stopped delivering frames) without dropping the others, after repeated capture timeouts, rate-limited. To start, stop, or restart a driver by hand, use the list above.": true,
+  "Update to v{version}": true,
+  "v{latest} is available. This host runs v{current}.": true,
+  "Send the package to the host": true,
+  "Restart Polaris": true,
+  "Polaris was updated to v{version}": true,
+  "This page reloads by itself on the new version. If you close it, the install goes on.": true,
+  "View & install": true,
+  "Check for updates": true,
+  "→ new": true,
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": true
 }
