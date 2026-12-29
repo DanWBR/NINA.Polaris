@@ -62,18 +62,19 @@ public class IndiDriverManifest {
         _logger = logger;
     }
 
-    /// <summary>The manufacturer for a driver, by binary name first (exact and
-    /// unambiguous) and by label second (what indi-web reports). Null when the
+    /// <summary>The manufacturer for a driver, by the label indi-web reports, or
+    /// by its executable if the label isn't in the XML. The label goes first
+    /// because one executable serves the devices of several brands. Null when the
     /// XML does not say, which is common enough: about a hundred of the core
     /// entries carry no manufacturer at all.</summary>
     public string? ManufacturerFor(string? binary, string? label) {
         EnsureLoaded();
         lock (_lock) {
             if (_byBinary == null || _byLabel == null) return null;
-            if (!string.IsNullOrWhiteSpace(binary)
-                    && _byBinary.TryGetValue(binary.Trim(), out var m)) return m;
             if (!string.IsNullOrWhiteSpace(label)
-                    && _byLabel.TryGetValue(label.Trim(), out var m2)) return m2;
+                    && _byLabel.TryGetValue(label.Trim(), out var m)) return m;
+            if (!string.IsNullOrWhiteSpace(binary)
+                    && _byBinary.TryGetValue(binary.Trim(), out var m2)) return m2;
             return null;
         }
     }
@@ -132,7 +133,9 @@ public class IndiDriverManifest {
             manufacturer = manufacturer.Trim();
 
             var label = ((string?)device.Attribute("label"))?.Trim();
-            if (!string.IsNullOrWhiteSpace(label)) byLabel.TryAdd(label!, manufacturer);
+            // A label beats a driver name read before it: iOptron's driver
+            // is named "Telescope Simulator", and so is a real label.
+            if (!string.IsNullOrWhiteSpace(label)) byLabel[label!] = manufacturer;
 
             foreach (var driver in device.Elements("driver")) {
                 var binary = driver.Value?.Trim();

@@ -101,6 +101,21 @@ public class IndiDriverManifestTests {
         });
     }
 
+    /// <summary>In INDI's own drivers.xml an iOptron mount runs on a driver named
+    /// "Telescope Simulator", which is also the label of the simulator.</summary>
+    [Test]
+    public void ALabelWinsOverADriverNameThatReadsTheSame() {
+        var (_, byLabel) = Parse("""
+            <driversList><devGroup group="Telescopes">
+                <device label="iOptron CEM" manufacturer="iOptron">
+                    <driver name="Telescope Simulator">indi_simulator_telescope</driver></device>
+                <device label="Telescope Simulator" manufacturer="Simulator">
+                    <driver name="Telescope Simulator">indi_simulator_telescope</driver></device>
+            </devGroup></driversList>
+            """);
+        Assert.That(byLabel["Telescope Simulator"], Is.EqualTo("Simulator"));
+    }
+
     /// <summary>About a hundred core entries carry no manufacturer. Those are
     /// absent, not blank: a brand of "" would make the picker show an empty
     /// bracket next to every simulator.</summary>
