@@ -42,7 +42,7 @@
     <!-- app.css was split into ordered parts for readability. Load order is
          significant (CSS cascade), keep these in sequence. All share the same
          ?v= cache-bust token, bumped together on every deploy. -->
-    <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261112-navorder">
+    <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261229-update">
     <link rel="stylesheet" href="/css/parts/02-imaging-panels.css?v=20261126-tapfocus">
     <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261201-nudgerepeat">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261201-tonightscene">
@@ -64,7 +64,7 @@
          Inert unless a manifest URL is configured (assistant-config.json). -->
     <link rel="stylesheet" href="/css/parts/13-assistant.css?v=20261109-badgex">
     <link rel="stylesheet" href="/css/parts/14-uiscale-text.css?v=20260707-hintsize">
-    <link rel="stylesheet" href="/css/parts/15-basic-mode.css?v=20261109-tcard">
+    <link rel="stylesheet" href="/css/parts/15-basic-mode.css?v=20261229-update">
     <!-- xterm.js terminal styles. Loaded eagerly so the SETTINGS
          "Remote terminal" section renders the right font + colors as
          soon as the user opens it. MIT, vendored under js/lib/xterm/. -->
@@ -24279,7 +24279,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
         <div class="bs-topbar">
             <button class="bs-topicn" :class="basicScreen==='guide' ? 'on' : ''" @click="basicGoMode('guide')" title="Guide" aria-label="Guide">&#128760;</button>
             <button class="bs-modepill" @click="modeMenu = !modeMenu"><span x-text="basicScreen==='focus' ? 'Focus' : (basicScreen==='autorun' ? 'Autorun' : (basicScreen==='guide' ? 'Guide' : (basicScreen==='live' ? 'Live' : (basicScreen==='video' ? 'Video' : (basicScreen==='sky' ? 'Sky' : (basicScreen==='config' ? 'Setup' : 'Preview'))))))"></span> <span class="bs-caret">&#9660;</span></button>
-            <button class="bs-topicn" :class="basicScreen==='config' ? 'on' : ''" @click="basicGoMode('config')" title="Setup" aria-label="Setup">&#9881;</button>
+            <button class="bs-topicn" :class="basicScreen==='config' ? 'on' : ''" @click="basicGoMode('config')" title="Setup" aria-label="Setup">&#9881;<i class="bs-upddot" x-show="update.available" x-cloak></i></button>
             <button class="bs-topicn" x-show="basicFullscreenAvailable()" @click="basicToggleFullscreen()" title="Fullscreen" aria-label="Fullscreen">&#9974;</button>
         </div>
         <div class="bs-status" :class="{ run: (basicScreen==='focus' && autoFocus.state==='running') || (basicScreen==='autorun' && seqState==='running') || (basicScreen==='guide' && guider.guiding) || (basicScreen==='live' && liveStackEnabled) || (basicScreen==='video' && videoRecording.recording) || (basicScreen==='sky' && slewCenterJobId) }">&#9679; <b x-text="basicScreen==='focus'
@@ -24297,6 +24297,15 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 : basicScreen==='config'
                 ? (basicAnyDisconnected() ? 'Setup' : 'All connected')
                 : (captureProgressActive() ? captureProgressLabel() : (preview.busy ? 'Exposing' : (preview.looping ? 'Looping' : 'Idle')))"></b></div>
+
+        <!-- A newer Polaris. Only on the Preview screen, where the middle is
+             free, and never over a session. Closed, it stays closed for that
+             version; the dot on the gear stays. -->
+        <div class="bs-updnote" x-show="basicUpdateNotice()" x-cloak>
+            <button type="button" @click="openUpdateModal()">&#11014;
+                <span x-text="$t('Update to v{version}', { version: update.latestVersion })"></span></button>
+            <button type="button" class="bs-updx" @click="updateNoticeClose()" title="Close" aria-label="Close">&#10005;</button>
+        </div>
 
         <div class="bs-modemenu" x-show="modeMenu" @click.outside="modeMenu=false" x-cloak>
             <button :class="basicScreen==='preview' ? 'on' : ''" @click="basicGoMode('preview'); modeMenu=false"><span class="bs-em">&#128065;</span>Preview</button>
@@ -24498,16 +24507,15 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 </template>
             </div>
 
-            <!-- 6. Software update -->
-            <div class="bs-card">
+            <!-- 6. Software update. First on the screen while there is one. -->
+            <div class="bs-card" :style="update.available ? 'order:-1' : ''">
                 <div class="bs-cardt">Software update</div>
-                <div class="bs-cinrow">
-                    <div class="bs-cval bs-num" style="flex:1; min-width:0" x-show="update.currentVersion">
-                        <span x-show="!update.available">Running v<span x-text="update.currentVersion"></span></span>
-                        <span x-show="update.available" style="color:var(--bs-accent2)">Update available: v<span x-text="update.latestVersion"></span></span>
-                    </div>
-                    <button class="bs-cbtn primary" :disabled="update.checking" @click="checkUpdateManual()" x-text="update.checking ? 'Checking…' : 'Check for updates'"></button>
-                    <button class="bs-cbtn" x-show="update.available" x-cloak @click="openUpdateModal()">View &amp; install</button>
+                <div class="bs-cval bs-num" x-show="update.currentVersion && !update.available">Running v<span x-text="update.currentVersion"></span></div>
+                <div class="bs-cval bs-num" x-show="update.available" x-cloak
+                     x-text="$t('v{latest} is available. This host runs v{current}.', { latest: update.latestVersion, current: update.currentVersion })"></div>
+                <div class="bs-cbtns">
+                    <button class="bs-cbtn primary" x-show="update.available" x-cloak @click="openUpdateModal()">View &amp; install</button>
+                    <button class="bs-cbtn" :class="update.available ? '' : 'primary'" :disabled="update.checking" @click="checkUpdateManual()" x-text="update.checking ? 'Checking…' : 'Check for updates'"></button>
                 </div>
             </div>
 
@@ -26494,10 +26502,10 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
          scope; the service restarts, then the client polls for the new
          version and reloads. The sudo password is the user's own, used only
          to launch the privileged install and never stored. -->
-    <div class="modal-overlay" x-show="update.modalOpen" x-cloak
+    <div class="modal-overlay upd-overlay" x-show="update.modalOpen" x-cloak
          @click.self="!update.installing && (update.modalOpen = false)"
          @keydown.escape.window="!update.installing && (update.modalOpen = false)">
-        <div class="modal-card update-modal" style="max-width:560px">
+        <div class="modal-card update-modal" :class="update.installing || update.done ? 'running' : ''" style="max-width:560px">
             <div class="modal-head">
                 <span class="modal-icon">⬆</span>
                 <h3>Software update available</h3>
@@ -26519,10 +26527,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
             <!-- Changelog: the commits since the installed version (the
                  release body is just download/install instructions, so we
                  list what actually changed instead). -->
-            <div class="update-notes update-changelog" x-show="update.commits.length > 0"
-                 style="max-height:240px;overflow:auto;
-                        background:var(--bg-elevated, rgba(0,0,0,.2));border-radius:6px;
-                        padding:6px 8px;margin-bottom:12px">
+            <div class="update-notes update-changelog" x-show="update.commits.length > 0">
                 <template x-for="(c, i) in update.commits" :key="i">
                     <div class="update-commit">
                         <code class="update-commit-sha" x-text="c.sha"></code>
@@ -26538,7 +26543,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
                 Changelog unavailable for this update.
             </p>
             <a x-show="update.htmlUrl && !update.offline" :href="update.htmlUrl" target="_blank" rel="noopener"
-               style="font-size:.8em;display:inline-block;margin-bottom:12px">View release on GitHub ↗</a>
+               style="font-size:.8em;display:inline-block;margin-bottom:12px;align-self:flex-start">View release on GitHub ↗</a>
 
             <!-- Install controls (online: the SBC downloads + installs itself) -->
             <template x-if="!update.installing && !update.done && !update.offline">
@@ -26621,15 +26626,22 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
 
             <!-- Installing / progress -->
             <template x-if="update.installing">
-                <div style="text-align:center;padding:10px 0">
-                    <p x-text="update.progress || 'Installing update…'" style="margin-bottom:8px"></p>
+                <div class="upd-run">
                     <div class="siril-modal-progress-bar">
                         <div class="siril-modal-progress-fill"
                              :style="'width:' + Math.round(update.pct) + '%'"></div>
                     </div>
-                    <p style="opacity:.7;font-size:.8em;margin-top:8px">
-                        The service will restart automatically. This page will reload when the
-                        new version is live, don't close it.
+                    <template x-for="s in updSteps()" :key="s.key">
+                        <div class="upd-step" :class="s.state">
+                            <span class="upd-step-mark" aria-hidden="true"
+                                  x-text="s.state === 'done' ? '✓' : (s.state === 'now' ? '●' : '○')"></span>
+                            <span x-text="s.label"></span>
+                            <span class="upd-step-detail" x-text="s.detail"></span>
+                        </div>
+                    </template>
+                    <p x-show="update.platform === 'windows' && update.progress" x-text="update.progress"></p>
+                    <p class="upd-run-note">
+                        This page reloads by itself on the new version. If you close it, the install goes on.
                     </p>
                 </div>
             </template>
@@ -26850,15 +26862,22 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
 
             <!-- Installing / progress -->
             <template x-if="update.installing">
-                <div style="text-align:center;padding:10px 0">
-                    <p x-text="update.progress || 'Installing…'" style="margin-bottom:8px"></p>
+                <div class="upd-run">
                     <div class="siril-modal-progress-bar">
                         <div class="siril-modal-progress-fill"
                              :style="'width:' + Math.round(update.pct) + '%'"></div>
                     </div>
-                    <p style="opacity:.7;font-size:.8em;margin-top:8px">
-                        The service will restart automatically. This page will reload when the
-                        target version is live, don't close it.
+                    <template x-for="s in updSteps()" :key="s.key">
+                        <div class="upd-step" :class="s.state">
+                            <span class="upd-step-mark" aria-hidden="true"
+                                  x-text="s.state === 'done' ? '✓' : (s.state === 'now' ? '●' : '○')"></span>
+                            <span x-text="s.label"></span>
+                            <span class="upd-step-detail" x-text="s.detail"></span>
+                        </div>
+                    </template>
+                    <p x-show="update.platform === 'windows' && update.progress" x-text="update.progress"></p>
+                    <p class="upd-run-note">
+                        This page reloads by itself on the new version. If you close it, the install goes on.
                     </p>
                 </div>
             </template>

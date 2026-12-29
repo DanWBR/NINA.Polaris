@@ -49,6 +49,15 @@
     border:1px solid var(--bs-border); color:var(--text); font-size:15px; backdrop-filter:blur(8px);
     display:flex; align-items:center; justify-content:center; padding:0; line-height:1}
 .basic-shell .bs-topicn.on{border-color:var(--bs-accent2); color:var(--bs-accent2)}
+.basic-shell .bs-topicn{position:relative}
+.basic-shell .bs-upddot{position:absolute; top:-1px; right:-1px; width:10px; height:10px; border-radius:50%;
+    background:var(--bs-ok); border:2px solid #04060c}
+.basic-shell .bs-updnote{position:absolute; top:52px; left:50%; transform:translateX(-50%); z-index:29; display:flex;
+    max-width:calc(100% - 2 * (var(--bs-railw) + 20px)); background:var(--bs-panel); border:1px solid var(--bs-ok);
+    border-radius:18px; backdrop-filter:blur(8px)}
+.basic-shell .bs-updnote button{min-height:36px; padding:4px 4px 4px 14px; background:none; border:0; color:var(--text);
+    font:600 13px/1.25 inherit; font-family:inherit; text-align:left}
+.basic-shell .bs-updnote .bs-updx{flex:none; width:36px; padding:0; text-align:center; color:var(--bs-muted)}
 .basic-shell .bs-temp{pointer-events:auto; position:absolute; left:8px; top:6px; height:32px; display:flex;
     align-items:center; gap:6px; padding:0 10px; background:var(--bs-panel); border:1px solid var(--bs-border);
     border-radius:16px; font-size:12px; color:var(--bs-accent2); backdrop-filter:blur(8px); z-index:31}

@@ -1042,7 +1042,37 @@ body.asst-dock-dragging {
 
 
 /* Update modal changelog: one row per commit since the installed version. */
-.update-changelog { line-height: 1.4; }
+.update-changelog {
+    line-height: 1.4;
+    max-height: 240px;
+    overflow: auto;
+    background: var(--bg-elevated, rgba(0,0,0,.2));
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-bottom: 12px;
+}
+/* The install, step by step. */
+.upd-run { padding: 10px 0 4px; }
+.upd-step { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.upd-step.next { opacity: .55; }
+.upd-step.now { font-weight: 600; }
+.upd-step-mark { flex: 0 0 18px; text-align: center; }
+.upd-step.now .upd-step-mark { animation: upd-pulse 1.2s ease-in-out infinite; }
+.upd-step-detail { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+@keyframes upd-pulse { 50% { opacity: .25; } }
+.upd-run-note { font-size: 12px; margin: 10px 0 0; }
+/* A phone: the dialog takes the screen, the changelog scrolls and the
+   buttons stay in reach. */
+@media (max-width: 600px), (max-height: 520px) {
+    .modal-overlay.upd-overlay { padding: 8px; }
+    .upd-overlay .update-modal { display: flex; flex-direction: column; max-height: 100%; padding: 16px 16px 14px; }
+    .upd-overlay .update-modal > * { flex: 0 0 auto; }
+    .upd-overlay .update-changelog { flex: 0 1 auto; max-height: none; min-height: 72px; }
+    .upd-overlay .update-commit-sha { display: none; }
+    /* Following the install, the steps matter more than what changed. */
+    .upd-overlay .running .update-changelog { display: none; }
+    .upd-overlay .modal-actions .btn { flex: 1; min-height: 44px; }
+}
 .update-commit {
     display: flex;
     gap: 8px;

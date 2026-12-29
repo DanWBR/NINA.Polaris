@@ -93,10 +93,10 @@ public static class UpdateEndpoints {
                 : Results.BadRequest(new { error });
         });
 
-        // Windows: the update worker's last reported phase, so the modal can
-        // say what it is doing and why it stopped. {phase:"idle"} otherwise.
-        group.MapGet("/progress", (UpdateService svc) =>
-            svc.WindowsProgress() is { } p ? Results.Ok(p) : Results.Ok(new { phase = "idle" }));
+        // What the running install is doing, so the page can show the download
+        // and say why it stopped. {phase:"idle"} when nothing runs.
+        group.MapGet("/progress", async (UpdateService svc, CancellationToken ct) =>
+            Results.Ok(await svc.ProgressAsync(ct)));
 
         // Internet-free host facts (version + dpkg arch) the browser needs to
         // find the right release asset on GitHub for the offline-sideload flow.
