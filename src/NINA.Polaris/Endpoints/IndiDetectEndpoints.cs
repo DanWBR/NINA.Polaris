@@ -160,6 +160,7 @@ public static class IndiDetectEndpoints {
         // the operator confirmed. Never called by the detect path itself.
         group.MapPost("/profile", async (CreateIndiProfileRequest req,
                                          IndiWebManagerService web,
+                                         RigIndiDriversService rigDrivers,
                                          CancellationToken ct) => {
             if (string.IsNullOrWhiteSpace(req?.Name))
                 return Results.BadRequest(new { error = "profile name required" });
@@ -183,7 +184,10 @@ public static class IndiDetectEndpoints {
             var existing = await web.GetProfileNamesAsync(ct);
             bool replaced = existing.Contains(req.Name, StringComparer.OrdinalIgnoreCase);
 
-            var ok = await web.CreateProfileAsync(req.Name, req.Drivers, ct);
+            var drivers = req.Drivers;
+            if (req.Merge && replaced)
+                drivers = (await web.GetProfileDriverLabelsAsync(req.Name, ct)).Union(drivers).ToArray();
+            var ok = await web.CreateProfileAsync(req.Name, drivers, ct);
             if (!ok) {
                 return Results.Json(new { error = web.LastError ?? "profile creation failed" },
                                     statusCode: 500);
@@ -196,11 +200,12 @@ public static class IndiDetectEndpoints {
             // creation result -- a profile that exists but failed to start is a
             // partial success the operator can finish by hand, not a reason to
             // claim the whole operation failed.
+            rigDrivers.LinkActiveRig(req.Name, drivers);
             var started = await web.StartServerAsync(req.Name, ct);
             return Results.Ok(new {
                 status = replaced ? "updated" : "created",
                 profile = req.Name,
-                drivers = req.Drivers,
+                drivers,
                 started,
                 startError = started ? null : web.LastError,
             });
@@ -235,5 +240,7 @@ public static class IndiDetectEndpoints {
     /// <param name="Name">indi-web profile to create or update.</param>
     /// <param name="Drivers">Driver LABELS (not binaries), already settled by
     /// the operator -- ambiguous matches resolved, serial ports assigned.</param>
-    public record CreateIndiProfileRequest(string Name, string[] Drivers);
+    /// <param name="Merge">Add to the drivers the profile has instead of
+    /// replacing them: a scan can't see what is unplugged or behind a serial port.</param>
+    public record CreateIndiProfileRequest(string Name, string[] Drivers, bool Merge = false);
 }

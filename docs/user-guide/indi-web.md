@@ -99,17 +99,29 @@ and forget unless you `pipenv update` to a new release.
 you're doing, `indi-web` has no auth, so binding it to `0.0.0.0`
 re-exposes driver control to anyone on the LAN.
 
+## The drivers of each rig
+
+The **INDI Drivers** tab in RIGS keeps a list of drivers for each rig. You
+can add one with the search or with **Detect equipment**, start, stop or
+restart one without the others noticing, and see which device each driver
+found. When you switch to another rig, Polaris starts the drivers of that
+rig, unless it is capturing or guiding.
+
+Polaris keeps the list in an indi-web profile with the name of the rig. You
+only need indi-web's own panel, described next, for remote drivers, custom
+drivers and driver scripts.
+
 ## Workflow
 
 1. Open the **RIGS** tab in Polaris.
-2. Scroll to the **INDI Drivers** section near the bottom of the
-   page (below Accessories).
+2. Choose the **INDI Drivers** tab.
 3. The status pill shows the current state:
    - **● Running**, green, indi-web is up and the iframe is loaded
    - **Stopped**, installed but not currently running, click ▶ Start
    - **Not installed**, pip install hint shown inline
    - **OS not supported**, Windows banner with the reason
-4. Click **▶ Start**. The iframe mounts after the TCP probe
+4. Click **▶ Start**, then open **indi-web panel** at the bottom of
+   the tab. The iframe mounts after the TCP probe
    confirms indi-web is listening (typically 1-3 seconds).
 5. Use the embedded UI to: pick a Profile (or create one), tick
    the drivers you want, click "Server" → "Start". indi-web now
@@ -283,11 +295,10 @@ capture eventually times out. A device *reconnect* does not fix
 this, because the stuck process is the driver itself, not the
 Polaris↔device link.
 
-When indi-web is running, the **Driver watchdog** panel (top of the
-INDI Drivers sub-tab) gives you two things:
+When indi-web is running, the INDI Drivers tab gives you two things:
 
-- **Per-driver restart** - every running driver is listed with a
-  `↻ Restart` button that bounces just that one driver on the
+- **Per-driver restart** - every running driver of the rig has a
+  **Restart** button that bounces just that one driver on the
   indiserver (via indi-web's `/api/drivers/restart/<label>`),
   leaving the others untouched. Far less disruptive than restarting
   the whole indi-web or the server.

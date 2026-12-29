@@ -185,6 +185,7 @@ public static class SetupWizardEndpoints {
         // Swap the temporary probe profile for the confirmed final one.
         group.MapPost("/indi/finalize", async (FinalizeWizardRequest req,
                                                IndiWebManagerService web,
+                                               RigIndiDriversService rigDrivers,
                                                ProfileService profiles,
                                                CancellationToken ct) => {
             if (string.IsNullOrWhiteSpace(req?.Name))
@@ -224,6 +225,7 @@ public static class SetupWizardEndpoints {
                 return Results.Json(new { error = web.LastError ?? "profile creation failed" },
                                     statusCode: 500);
 
+            rigDrivers.LinkActiveRig(req.Name, req.Drivers);
             var started = await web.StartServerAsync(req.Name, ct);
 
             profiles.Active.SetupWizardCompletedUtc = DateTime.UtcNow;

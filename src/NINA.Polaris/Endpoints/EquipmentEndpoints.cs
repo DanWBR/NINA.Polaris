@@ -541,8 +541,14 @@ public static class EquipmentEndpoints {
                       : Results.NotFound(new { error = "Rig not found" });
         });
 
-        group.MapPost("/rigs/{id}/activate", (string id, ProfileService profiles) => {
+        group.MapPost("/rigs/{id}/activate", async (string id, ProfileService profiles, RigIndiDriversService indi) => {
+            // A rig with other INDI drivers restarts the INDI server, which would
+            // cut the camera and the guider off in the middle of a session.
+            if (await indi.SwitchBlockedByAsync(id) is { } busy)
+                return Results.Conflict(new {
+                    error = $"This rig needs other INDI drivers, which would stop: {string.Join(", ", busy)}. Finish that first.", busy });
             var ok = profiles.ActivateEquipmentProfile(id);
+            if (ok) indi.FollowActiveRig();
             return ok ? Results.Ok(new { activeId = id })
                       : Results.NotFound(new { error = "Rig not found" });
         });

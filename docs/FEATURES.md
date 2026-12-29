@@ -71,6 +71,10 @@ between them in one click. → [rigs.md](user-guide/rigs.md)
   pattern, vertical flip) for cameras that report wrong metadata.
 - **Robust INDI handling**: ack-based property writes, configurable
   per-device pre-connect delays, and idempotent connect logic.
+- **INDI drivers per rig**: each rig keeps its list of INDI drivers, and
+  Polaris starts them when you switch to it. You can add a driver by brand
+  or model, and start, stop or restart one without touching the others.
+  → [indi-web.md](user-guide/indi-web.md)
 - **Embedded INDI Drivers Manager**: the indi-web (indiwebmanager) UI
   inside the panel via iframe, so you can add/remove INDI drivers and
   start/stop the indiserver without SSH. → [indi-web.md](user-guide/indi-web.md)

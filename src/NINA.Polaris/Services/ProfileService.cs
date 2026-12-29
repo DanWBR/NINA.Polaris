@@ -635,6 +635,8 @@ public class ProfileService {
             LiveStackColor = src.LiveStackColor,
             LiveStackBinning = src.LiveStackBinning,
             DitherWithMount = src.DitherWithMount,
+            // The drivers go along, but not the indi-web profile: the copy makes its own.
+            IndiDrivers = src.IndiDrivers?.ToList(),
             LiveStackSigmaRejection = src.LiveStackSigmaRejection,
             LiveStackSigmaKappa = src.LiveStackSigmaKappa,
             LiveStackNormalizeBackground = src.LiveStackNormalizeBackground,

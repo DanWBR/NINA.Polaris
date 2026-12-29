@@ -96,7 +96,7 @@ public class HostActivityService {
             // The stream is last and is the one soft entry: losing it costs a
             // click, not data. It is listed because a restart DOES kill it and
             // the operator should not be surprised.
-            if (_stream.IsRunning) busy.Add("the camera stream");
+            if (_stream.IsRunning) busy.Add(CameraStream);
         } catch {
             // A service that throws while being asked is not a reason to let a
             // restart through blind; treat the unknown as busy.
@@ -104,6 +104,8 @@ public class HostActivityService {
         }
         return busy;
     }
+
+    internal const string CameraStream = "the camera stream";
 
     public bool IsBusy => Current().Count > 0;
 

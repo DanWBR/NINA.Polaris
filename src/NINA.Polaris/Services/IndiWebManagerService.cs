@@ -63,9 +63,34 @@ public sealed record IndiInstalledDriver(string Label, string? Binary, string? F
 /// <summary>A driver of the running indi-web profile. <paramref name="Label"/>
 /// is what start/stop/restart take; <paramref name="Name"/> is indi-web's own
 /// name for it, which is not always the label ("Touptek" vs "Toupcam").</summary>
-public sealed record IndiRunningDriver(string Label, string? Binary, string? Name);
+public sealed record IndiRunningDriver(string Label, string? Binary, string? Name,
+                                       string? Family = null);
 
-public class IndiWebManagerService : BackgroundService {
+/// <summary>What <see cref="RigIndiDriversService"/> needs from whatever runs
+/// the INDI drivers on this host. Today that is indi-web.</summary>
+public interface IIndiDriverHost {
+    bool IsSupportedOs { get; }
+    bool Installed { get; }
+    bool Running { get; }
+    string? LastError { get; }
+    Task<bool> StartAsync(CancellationToken ct = default);
+    Task<List<IndiInstalledDriver>> GetInstalledDriversAsync(CancellationToken ct = default);
+    Task<List<IndiRunningDriver>> GetRunningDriversAsync(CancellationToken ct = default);
+    Task<List<string>> GetProfileNamesAsync(CancellationToken ct = default);
+    Task<List<string>> GetProfileDriverLabelsAsync(string name, CancellationToken ct = default);
+    Task<string?> GetProfileRemoteAsync(string name, CancellationToken ct = default);
+    Task<string?> GetActiveProfileAsync(CancellationToken ct = default);
+    Task<bool> CreateProfileAsync(string name, IEnumerable<string> driverLabels, CancellationToken ct = default);
+    Task<bool> SaveProfileDriversAsync(string name, IEnumerable<string> driverLabels, CancellationToken ct = default);
+    Task<bool> SetAutostartAsync(string name, CancellationToken ct = default);
+    Task<bool> StartServerAsync(string profile, CancellationToken ct = default);
+    Task<bool> StopServerAsync(CancellationToken ct = default);
+    Task<bool> StartDriverAsync(string label, CancellationToken ct = default);
+    Task<bool> StopDriverAsync(string label, CancellationToken ct = default);
+    Task<bool> RestartDriverAsync(string label, CancellationToken ct = default);
+}
+
+public class IndiWebManagerService : BackgroundService, IIndiDriverHost {
     /// <summary>The unit the .deb ships in /lib/systemd/system. Starting
     /// indi-web through it is what keeps the drivers alive across a restart of
     /// polaris.service; see <see cref="UseSystemdUnit"/>.</summary>
@@ -108,7 +133,7 @@ public class IndiWebManagerService : BackgroundService {
 
     /// <summary>True when <c>indi-web</c> is on PATH (or at the
     /// path explicitly configured via IndiWeb:ExecutablePath).</summary>
-    public bool Installed { get; private set; }
+    public bool Installed { get; internal set; }
     public string? Version { get; private set; }
     public string? ExecutablePath { get; private set; }
 
@@ -121,7 +146,7 @@ public class IndiWebManagerService : BackgroundService {
     public string? LastError { get; private set; }
 
     public string OperatingSystem => Environment.OSVersion.Platform.ToString();
-    public bool IsSupportedOs =>
+    public virtual bool IsSupportedOs =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
@@ -429,6 +454,10 @@ public class IndiWebManagerService : BackgroundService {
     // disruptive than RestartAsync (which kills the whole indi-web) or
     // reconnecting the device (which does not fix a stuck driver process).
 
+    // Shortened by the tests.
+    internal TimeSpan PortReleaseDelay = TimeSpan.FromSeconds(1.5);
+    internal TimeSpan StartPollDelay = TimeSpan.FromSeconds(0.75);
+
     private HttpClient? _http;
     private HttpClient Http => _http ??= new HttpClient {
         BaseAddress = new Uri($"http://{BindAddress}:{BindPort}"),
@@ -452,7 +481,7 @@ public class IndiWebManagerService : BackgroundService {
             var drivers = await Http.GetFromJsonAsync<List<IndiWebDriver>>(
                 "/api/server/drivers", ct);
             return drivers?.Where(d => !string.IsNullOrWhiteSpace(d.Label))
-                          .Select(d => new IndiRunningDriver(d.Label!, d.Binary, d.Name)).ToList() ?? [];
+                          .Select(d => new IndiRunningDriver(d.Label!, d.Binary, d.Name, d.Family)).ToList() ?? [];
         } catch (Exception ex) {
             _logger.LogDebug(ex, "indi-web GET /api/server/drivers failed");
             return [];
@@ -536,6 +565,10 @@ public class IndiWebManagerService : BackgroundService {
         }
         var escaped = Uri.EscapeDataString(name);
         try {
+            // Writing over a profile that is already there: indi-web 1.1 resets
+            // every field the update leaves out, so its port and its driver
+            // scripts have to go back with it.
+            var before = await GetProfileAsync(name, ct);
             using (var created = await Http.PostAsync($"/api/profiles/{escaped}", content: null, ct)) {
                 if (!created.IsSuccessStatusCode) {
                     LastError = $"indi-web could not create profile '{name}' (HTTP {(int)created.StatusCode})";
@@ -543,17 +576,8 @@ public class IndiWebManagerService : BackgroundService {
                     return false;
                 }
             }
-            var payload = driverLabels
-                .Where(l => !string.IsNullOrWhiteSpace(l))
-                .Select(l => new Dictionary<string, string> { ["label"] = l })
-                .ToList();
-            using (var set = await Http.PostAsJsonAsync($"/api/profiles/{escaped}/drivers", payload, ct)) {
-                if (!set.IsSuccessStatusCode) {
-                    LastError = $"indi-web rejected the driver list for '{name}' (HTTP {(int)set.StatusCode})";
-                    _logger.LogWarning("{Error}", LastError);
-                    return false;
-                }
-            }
+            var labels = driverLabels.Where(l => !string.IsNullOrWhiteSpace(l)).ToList();
+            if (!await PostProfileDriversAsync(name, labels, ct)) return false;
 
             // A freshly created profile comes back with autostart=0 and
             // autoconnect=0 (verified against a live indi-web), which means the
@@ -561,22 +585,16 @@ public class IndiWebManagerService : BackgroundService {
             // server and connect every device by hand -- most of the work the
             // assistant exists to remove. Set both, LAST, so neither the create
             // nor the driver-list call can clobber them.
-            var settings = new Dictionary<string, int> {
-                ["port"] = 7624, ["autostart"] = 1, ["autoconnect"] = 1,
-            };
-            using (var upd = await Http.PutAsJsonAsync($"/api/profiles/{escaped}", settings, ct)) {
-                if (!upd.IsSuccessStatusCode) {
-                    // The profile itself is valid at this point, so this is a
-                    // warning rather than a failure: the user just has to start
-                    // it by hand.
-                    _logger.LogWarning(
-                        "Profile '{Name}' created but autostart/autoconnect could not be set (HTTP {Code})",
-                        name, (int)upd.StatusCode);
-                }
+            if (!await PutProfileAsync(name, before, autoconnect: true, ct)) {
+                // The profile itself is valid at this point, so this is a
+                // warning rather than a failure: the user just has to start
+                // it by hand.
+                _logger.LogWarning(
+                    "Profile '{Name}' created but autostart/autoconnect could not be set", name);
             }
             _logger.LogInformation(
                 "Created indi-web profile '{Name}' with {Count} driver(s), autostart + autoconnect on",
-                name, payload.Count);
+                name, labels.Count);
             LastError = null;
             return true;
         } catch (Exception ex) {
@@ -586,16 +604,105 @@ public class IndiWebManagerService : BackgroundService {
         }
     }
 
+    /// <summary>Replace the driver list of a profile that exists, leaving its
+    /// other settings and the drivers that are running alone.</summary>
+    public async Task<bool> SaveProfileDriversAsync(string name, IEnumerable<string> driverLabels,
+                                                    CancellationToken ct = default) {
+        if (!await ReadyAsync(ct)) return false;
+        try {
+            if (!await PostProfileDriversAsync(name,
+                    driverLabels.Where(l => !string.IsNullOrWhiteSpace(l)).ToList(), ct)) return false;
+            LastError = null;
+            return true;
+        } catch (Exception ex) {
+            LastError = $"indi-web could not save profile '{name}': {ex.Message}";
+            _logger.LogWarning(ex, "Saving indi-web profile '{Name}' failed", name);
+            return false;
+        }
+    }
+
+    /// <summary>Make this the profile indi-web starts by itself. indi-web keeps
+    /// one such profile, so this clears the flag of the others.</summary>
+    public async Task<bool> SetAutostartAsync(string name, CancellationToken ct = default) {
+        if (!await ReadyAsync(ct)) return false;
+        try {
+            var p = await GetProfileAsync(name, ct);
+            if (p == null) { LastError = $"indi-web has no profile '{name}'"; return false; }
+            if (p.Autostart == 1) return true;
+            return await PutProfileAsync(name, p, autoconnect: p.Autoconnect == 1, ct);
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "Setting autostart on indi-web profile '{Name}' failed", name);
+            return false;
+        }
+    }
+
+    /// <summary>The remote drivers of a profile, as indi-web stores them
+    /// ("driver@host:port"), or null when it doesn't have any.</summary>
+    public async Task<string?> GetProfileRemoteAsync(string name, CancellationToken ct = default) {
+        if (!IsSupportedOs || !Running) return null;
+        try { return await FetchRemoteAsync(name, ct); }
+        catch (Exception ex) {
+            _logger.LogDebug(ex, "indi-web GET /api/profiles/{Name}/remote failed", name);
+            return null;
+        }
+    }
+
+    private async Task<string?> FetchRemoteAsync(string name, CancellationToken ct) {
+        var r = await Http.GetFromJsonAsync<IndiWebRemote>(
+            $"/api/profiles/{Uri.EscapeDataString(name)}/remote", ct);
+        return string.IsNullOrWhiteSpace(r?.Drivers) ? null : r.Drivers;
+    }
+
+    private async Task<IndiWebProfile?> GetProfileAsync(string name, CancellationToken ct) =>
+        (await Http.GetFromJsonAsync<List<IndiWebProfile>>("/api/profiles", ct))
+            ?.FirstOrDefault(p => p.Name == name);
+
+    // indi-web replaces the whole list, so the remote drivers, which only its
+    // own panel edits, have to be sent back with the labels. If they can't be
+    // read this throws, and the profile stays as it was.
+    private async Task<bool> PostProfileDriversAsync(string name, List<string> labels, CancellationToken ct) {
+        var payload = labels.Select(l => new Dictionary<string, string> { ["label"] = l }).ToList();
+        if (await FetchRemoteAsync(name, ct) is { } remote)
+            payload.Add(new Dictionary<string, string> { ["remote"] = remote });
+        using var set = await Http.PostAsJsonAsync(
+            $"/api/profiles/{Uri.EscapeDataString(name)}/drivers", payload, ct);
+        if (set.IsSuccessStatusCode) return true;
+        LastError = $"indi-web rejected the driver list for '{name}' (HTTP {(int)set.StatusCode})";
+        _logger.LogWarning("{Error}", LastError);
+        return false;
+    }
+
+    // Autostart on, and everything else as it was.
+    private async Task<bool> PutProfileAsync(string name, IndiWebProfile? before, bool autoconnect,
+                                             CancellationToken ct) {
+        var settings = new Dictionary<string, object> {
+            ["port"] = before is { Port: > 0 } ? before.Port : 7624,
+            ["autostart"] = 1, ["autoconnect"] = autoconnect ? 1 : 0,
+        };
+        if (!string.IsNullOrEmpty(before?.Scripts)) settings["scripts"] = before.Scripts;
+        using var upd = await Http.PutAsJsonAsync($"/api/profiles/{Uri.EscapeDataString(name)}", settings, ct);
+        return upd.IsSuccessStatusCode;
+    }
+
+    private async Task<bool> ReadyAsync(CancellationToken ct) {
+        if (!IsSupportedOs) { LastError = "OS not supported"; return false; }
+        if (Running || await ProbeHealthAsync(ct)) return true;
+        LastError = "indi-web is not running";
+        return false;
+    }
+
     /// <summary>The profile indiserver is currently running, or null when no
     /// server is up.</summary>
-    public async Task<string?> GetActiveProfileAsync(CancellationToken ct = default) {
+    public async Task<string?> GetActiveProfileAsync(CancellationToken ct = default) =>
+        await ServerStatusAsync(ct) is { } s ? s.ActiveProfile : null;
+
+    // Null when no server is up, or indi-web doesn't answer.
+    private async Task<IndiWebServerStatus?> ServerStatusAsync(CancellationToken ct) {
         if (!IsSupportedOs) return null;
         try {
             var status = await Http.GetFromJsonAsync<List<IndiWebServerStatus>>("/api/server/status", ct);
             var first = status?.FirstOrDefault();
-            if (first == null) return null;
-            return string.Equals(first.Status, "True", StringComparison.OrdinalIgnoreCase)
-                ? first.ActiveProfile : null;
+            return string.Equals(first?.Status, "True", StringComparison.OrdinalIgnoreCase) ? first : null;
         } catch (Exception ex) {
             _logger.LogDebug(ex, "indi-web GET /api/server/status failed");
             return null;
@@ -629,7 +736,7 @@ public class IndiWebManagerService : BackgroundService {
                 // indiserver needs a moment to release port 7624 before the
                 // next bind; without it the start can come back "ok" against a
                 // socket that is still closing.
-                await Task.Delay(1500, ct);
+                await Task.Delay(PortReleaseDelay, ct);
             }
             var url = $"/api/server/start/{Uri.EscapeDataString(profile)}";
             using var start = await Http.PostAsync(url, content: null, ct);
@@ -647,7 +754,7 @@ public class IndiWebManagerService : BackgroundService {
             // showing the previously running profile and made a successful
             // switch look like it had been ignored.
             for (int i = 0; i < 12; i++) {
-                await Task.Delay(750, ct);
+                await Task.Delay(StartPollDelay, ct);
                 var active = await GetActiveProfileAsync(ct);
                 if (string.Equals(active, profile, StringComparison.OrdinalIgnoreCase)) {
                     _logger.LogInformation("indiserver started on profile '{Profile}'", profile);
@@ -684,7 +791,7 @@ public class IndiWebManagerService : BackgroundService {
             }
             // Give indiserver a moment to release port 7624, same reason as
             // the stop inside StartServerAsync.
-            await Task.Delay(1500, ct);
+            await Task.Delay(PortReleaseDelay, ct);
             LastError = null;
             return true;
         } catch (Exception ex) {
@@ -735,6 +842,12 @@ public class IndiWebManagerService : BackgroundService {
             LastError = "indi-web is not running";
             return false;
         }
+        // Without a server, indi-web writes the command to a FIFO nobody reads
+        // and hangs, panel included, until something starts one.
+        if (await ServerStatusAsync(ct) == null) {
+            LastError = "the INDI server is not running";
+            return false;
+        }
         // Path segment, not a query value, Uri.EscapeDataString keeps spaces
         // (%20) and other label characters intact for Bottle's route match.
         var url = $"/api/drivers/{action}/{Uri.EscapeDataString(label)}";
@@ -770,6 +883,15 @@ public class IndiWebManagerService : BackgroundService {
         public int Id { get; set; }
         public string? Name { get; set; }
         public int Port { get; set; }
+        public int Autostart { get; set; }
+        public int Autoconnect { get; set; }
+        /// <summary>indi-web's per-driver start and stop scripts, a JSON text
+        /// it stores and gives back as is.</summary>
+        public string? Scripts { get; set; }
+    }
+
+    private sealed class IndiWebRemote {
+        public string? Drivers { get; set; }
     }
 
     private sealed class IndiWebServerStatus {

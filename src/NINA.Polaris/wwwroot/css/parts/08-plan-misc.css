@@ -1562,6 +1562,34 @@ label:has(> input[type="radio"]:not(.checkbox-native):disabled) {
 .indi-drivers-summary { color: var(--text-muted, #8b94a8); font-size: 11px; margin-top: 2px; }
 .indi-drivers-error { font-size: 12px; margin-top: 6px; }
 
+/* The active rig's INDI drivers (RIGS, INDI Drivers). Rows wrap on a phone:
+   the name keeps the first line and the state and buttons go under it. */
+.indi-rig {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--border, #2a3142);
+    border-radius: 6px;
+    font-size: 13px;
+}
+.indi-rig-head, .indi-rig-row, .indi-rig-adopt, .indi-rig-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+}
+.indi-rig-head { margin-bottom: 4px; }
+.indi-rig-buttons { gap: 6px; margin-left: auto; justify-content: flex-end; }
+.indi-rig-row { padding: 7px 0; border-top: 1px solid var(--border, #2a3142); }
+.indi-rig-name { flex: 2 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.indi-rig-state { flex: 1 1 130px; min-width: 0; overflow-wrap: anywhere; }
+/* One width for the buttons of every row, so the states line up. */
+.indi-rig-row > .indi-rig-buttons { flex: 0 1 290px; }
+.indi-rig-adopt { margin-bottom: 8px; flex-wrap: nowrap; }
+.indi-rig-adopt select { flex: 1 1 auto; min-width: 0; }
+.indi-rig-note { font-size: 12px; color: var(--text-muted, #8b94a8); margin: 6px 0; }
+.indi-rig-search { width: 100%; box-sizing: border-box; margin-top: 8px; }
+
 /* A dialog taller than the screen (a phone, landscape, a raised UI scale)
    used to overflow above and below a backdrop that could not scroll, and
    its Close or Cancel button, at the bottom, was out of reach. The
