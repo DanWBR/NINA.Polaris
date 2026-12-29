@@ -2494,7 +2494,10 @@ function ninaApp() {
         // local mirror of the IndiWeb:AutoStart config flag persisted
         // via /api/system/settings (same plumbing as PHD2 auto-start).
         indiWeb: { status: null, autoStart: false, busy: false, iframeSrc: 'about:blank',
-                   watchdog: null },
+                   watchdog: null, panelOpen: false },
+        // The INDI drivers of the active rig (RIGS, INDI Drivers). `s` mirrors
+        // GET /api/indi/rig-drivers, `catalog` every installed driver.
+        indiRig: { s: null, catalog: [], q: '', adopt: '', busy: false, starting: false, error: '' },
         // INDI profile assistant (/api/indi/detect). `choice` maps a device key
         // to the driver label the operator picked -- USB devices are keyed by
         // their sysfs path, serial ports by 'serial:/dev/ttyUSB0', so the two
@@ -27757,8 +27760,14 @@ function ninaApp() {
                     this._applyRigToChoices(r);
                     this.toast(`Switched to rig: ${r.name}`, 'ok');
                 }
+                if (this.equipTab === 'indi-web') this.indiRigLoad();
             } catch (e) {
-                this.toastFail('Switch rig failed', e);
+                // Refused (a session is running) or failed: the picker already
+                // shows the rig that was asked for, so go back to the real one.
+                let why = e;
+                try { why = JSON.parse(e.body).error || e; } catch (_) { }
+                this.toastFail('Switch rig failed', why);
+                this.loadRigs();
             }
         },
 
@@ -50966,6 +50975,155 @@ function ninaApp() {
             } catch (e) { /* an older drawer simply keeps what it was built with */ }
         },
 
+        // ---- the INDI drivers of the active rig --------------------------
+        // The list lives in the rig and Polaris starts it when the rig is
+        // switched (/api/indi/rig-drivers). While the tab is on screen it is
+        // read again every few seconds, because a driver takes a moment to
+        // publish its device after it starts.
+
+        async indiRigOpen() {
+            await this.indiRigLoad();
+            if (this._indiRigTimer) return;
+            this._indiRigTimer = setInterval(() => {
+                if (this.tab !== 'equip' || this.equipTab !== 'indi-web') {
+                    clearInterval(this._indiRigTimer);
+                    this._indiRigTimer = null;
+                } else if (!document.hidden && !this.indiRig.busy) this.indiRigLoad();
+            }, 5000);
+        },
+
+        async indiRigLoad() {
+            try {
+                const s = await this.apiGet('/api/indi/rig-drivers');
+                this.indiRig.s = s;
+                const names = this.indiRigProfiles();
+                if (!names.some(p => p.name === this.indiRig.adopt))
+                    this.indiRig.adopt = (names.find(p => p.active) || names[0] || {}).name || '';
+            } catch (e) { /* the status strip above already says it is offline */ }
+        },
+
+        // Every installed driver, for the search. About 420 of them, so only
+        // when somebody means to search.
+        async indiRigLoadCatalog() {
+            try {
+                const c = await this.apiGet('/api/indi/rig-drivers/installed');
+                if (c && c.length) this.indiRig.catalog = c;
+            } catch (e) { /* keeps the last one */ }
+        },
+
+        indiRigProfiles() {
+            return (this.indiRig.s?.profiles || []).filter(p => p.drivers.length && p.name !== 'polaris-wizard-tmp');
+        },
+
+        indiRigMatches() {
+            const words = this.indiRig.q.toLowerCase().split(/\s+/).filter(Boolean);
+            if (!words.length) return [];
+            const have = new Set((this.indiRig.s?.drivers || []).filter(d => d.inRig).map(d => d.label));
+            return this.indiRig.catalog.filter(d => {
+                if (have.has(d.label)) return false;
+                const text = [d.label, d.manufacturer, d.family, d.binary].join(' ').toLowerCase();
+                return words.every(w => text.includes(w));
+            }).slice(0, 25);
+        },
+
+        // The brand, when the label doesn't say it, and the kind of device.
+        indiRigDetail(d) {
+            const brand = (d.manufacturer || '').trim();
+            return [d.label.toLowerCase().includes(brand.toLowerCase()) ? '' : brand, d.family]
+                .filter(Boolean).join(' \u00b7 ');
+        },
+
+        indiRigBusy() { return !!this.indiRig.s?.busy?.length; },
+        indiRigWhat(busy) { return (busy || []).map(b => this._t(b)).join(', '); },
+
+        indiRigStateClass() {
+            const s = this.indiRig.s;
+            return s?.rigRunning && !s.switching ? 'text-ok' : 'text-muted';
+        },
+        indiRigStateText() {
+            const s = this.indiRig.s;
+            if (!s) return '';
+            if (s.switching || this.indiRig.starting) return this._t('Starting the drivers…');
+            if (!s.configured) return '';
+            if (s.rigRunning) return this._t('Running');
+            if (s.partial) return this._t('Some drivers are not running');
+            return s.serverRunning ? this._t('Other drivers are running') : this._t('Stopped');
+        },
+        indiRigDriverState(d) {
+            if (d.state === 'missing') return this._t('Not installed');
+            if (d.state !== 'running') return this._t('Stopped');
+            if (d.remote) return this._t('Remote driver');
+            return d.inRig ? this._t('Running') : this._t('Running, not in this rig');
+        },
+        indiRigDevices(d) {
+            if (d.remote || !this.indiConnected) return '';
+            if (!d.devices.length) return this._t('It did not find a device');
+            return d.devices.map(x => x.connected ? this._t('{device} (connected)', { device: x.name })
+                : this._t('{device} (not connected)', { device: x.name })).join(', ');
+        },
+
+        // One change at a time. `ask` is the question for a change that would
+        // cut a running session: without it, busy is simply a refusal.
+        async _indiRigPost(path, body, ask) {
+            if (this.indiRig.busy) return false;
+            this.indiRig.busy = true;
+            this.indiRig.error = '';
+            try {
+                let r = await this.apiPostJson('/api/indi/rig-drivers/' + path, body, { timeout: 90000 });
+                if (r.busy && ask) {
+                    const ok = await this._confirmAsync(
+                        this._t('This is running now: {what}.', { what: this.indiRigWhat(r.busy) }) + ' ' + ask,
+                        { title: this._t('INDI drivers'), okLabel: this._t('Go on'), danger: true });
+                    if (!ok) return false;
+                    r = await this.apiPostJson('/api/indi/rig-drivers/' + path, { ...body, force: true }, { timeout: 90000 });
+                }
+                if (r.busy) this.indiRig.error = this._t('The drivers can be changed after this ends: {what}.', { what: this.indiRigWhat(r.busy) });
+                else if (!r.ok) this.indiRig.error = r.error || this._t('It did not work');
+                return r.ok;
+            } catch (e) {
+                this.toastFail(this._t('INDI drivers'), e);
+                return false;
+            } finally {
+                this.indiRig.busy = false;
+                await this.indiRigLoad();
+                if (!this.indiWeb.status?.running) this.indiWebStatusRefresh();
+            }
+        },
+
+        async indiRigAdd(label) {
+            if (await this._indiRigPost('add', { label })) this.indiRig.q = '';
+        },
+        indiRigRemove(d) {
+            return this._indiRigPost('remove', { label: d.label },
+                this._t('Removing {driver} disconnects its device.', { driver: d.label }));
+        },
+        indiRigDriver(d, action) {
+            return this._indiRigPost('driver', { label: d.label, action },
+                this._t('Stopping {driver} disconnects its device.', { driver: d.label }));
+        },
+        indiRigAdopt() { return this._indiRigPost('adopt', { profile: this.indiRig.adopt }); },
+        async indiRigStart() {
+            if (this.indiRig.s?.serverRunning && !await this._confirmAsync(
+                    this._t('The INDI server restarts with the drivers of this rig, and every device connected now drops.'),
+                    { title: this._t('INDI drivers'), okLabel: this._t('Start drivers') })) return;
+            this.indiRig.starting = true;
+            const ok = await this._indiRigPost('start', {});
+            this.indiRig.starting = false;
+            if (ok) this.toast(this._t('Drivers started'), 'ok');
+        },
+        async indiRigStop() {
+            if (await this._confirmAsync(this._t('Every INDI device disconnects.'),
+                    { title: this._t('INDI drivers'), okLabel: this._t('Stop all'), danger: true }))
+                await this._indiRigPost('stop', {});
+        },
+
+        // The scan writes to the active rig's own profile: it adds.
+        indiDetectMerges() {
+            const mine = this.indiRig.s?.profile;
+            return !!mine && this.indiDetectProfileExists()
+                && mine.toLowerCase() === (this.indiDetect.profileName || '').trim().toLowerCase();
+        },
+
         // ---- INDI profile assistant ------------------------------------
 
         // INDIAUTO: open the assistant by itself on a host nobody has set up.
@@ -51035,6 +51193,8 @@ function ninaApp() {
                 // driver and an old INDI look the same.
                 this.indiDetect.installedDriverCount = r?.installedDriverCount || 0;
                 this.indiDetect.existingProfiles = r?.existingProfiles || [];
+                await this.indiRigLoad();
+                this.indiDetect.profileName = this.indiRig.s?.suggestedProfile || 'Polaris';
                 // Pre-tick only the single-candidate matches. An ambiguous row
                 // (the rebadged-camera case) is left blank on purpose: picking
                 // one of a dozen equally-likely brands for the user would be a
@@ -51141,7 +51301,7 @@ function ninaApp() {
             this.indiDetect.error = '';
             try {
                 const r = await this.apiPostJson('/api/indi/detect/profile',
-                    { name, drivers });
+                    { name, drivers, merge: this.indiDetectMerges() }, { timeout: 60000 });
                 if (r?.error) {
                     this.indiDetect.error = r.error
                         + (r.drivers ? ': ' + r.drivers.join(', ') : '');
@@ -51178,7 +51338,7 @@ function ninaApp() {
                     // The profile is on disk either way, so this is a warning:
                     // the operator only has to press Start in the panel below.
                     this.toast(`Profile "${name}" saved, but could not be started: `
-                        + (r?.startError || 'unknown') + '. Start it from the indi-web panel.',
+                        + (r?.startError || 'unknown') + '. Start it from RIGS, INDI Drivers.',
                         'warn');
                 }
                 // Pull the panel back in sync: indi-web now has a profile it
@@ -51187,6 +51347,7 @@ function ninaApp() {
                 // profile actually visible to the user.
                 await this.indiWebStatusRefresh();
                 this.indiWebEnsureIframe(true);
+                this.indiRigLoad();
             } catch (e) {
                 this.indiDetect.error = 'Could not create the profile: ' + (e.message || e);
             } finally {
@@ -51226,6 +51387,9 @@ function ninaApp() {
             w.pick = { camera: '', mount: '', focuser: '', filterwheel: '', guide: '' };
             w.win = { camera: [], mount: [], focuser: [], filterwheel: [] };
             w.winPick = { camera: '', mount: '', focuser: '', filterwheel: '' };
+            // The profile it writes becomes the active rig's, so it takes the
+            // rig's name and leaves the profile of another rig alone.
+            this.indiRigLoad().then(() => { w.profileName = this.indiRig.s?.suggestedProfile || w.profileName; });
             if (info && info.platform) {
                 w.platform = info.platform;
             } else if (!w.platform) {

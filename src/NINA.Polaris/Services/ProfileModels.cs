@@ -559,6 +559,14 @@ public class EquipmentProfile {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Default";
 
+    /// <summary>The INDI drivers this rig needs, by the label INDI gives them
+    /// ("ZWO CCD"). Null: nobody chose any, and Polaris leaves the INDI server
+    /// alone when the rig is activated. See <see cref="RigIndiDriversService"/>.</summary>
+    public List<string>? IndiDrivers { get; set; }
+    /// <summary>The indi-web profile that carries those drivers on this host.
+    /// Null until one is made: a cloned rig starts without it.</summary>
+    public string? IndiProfile { get; set; }
+
     // Device selections, INDI device names as returned by getProperties.
     // Camera is special: it accepts multiple backend kinds via
     // CameraDriver below. The Camera field carries the driver-specific

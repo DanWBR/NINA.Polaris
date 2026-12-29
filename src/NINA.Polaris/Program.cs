@@ -519,6 +519,8 @@ builder.Services.AddSingleton<NINA.Polaris.Services.Focus.FilterFocusSweepServic
 // UPDGATE: one place that knows whether the host is mid-session, so an
 // action that restarts the process can refuse instead of finding out.
 builder.Services.AddSingleton<HostActivityService>();
+// The INDI drivers of each rig, and the switch between them.
+builder.Services.AddSingleton<RigIndiDriversService>();
 // STORAGE-1: find a data disk and move the captures onto it.
 builder.Services.AddSingleton<StorageSetupService>();
 // WIRE-1: a cold load is 33 HTML/CSS/JS assets, 5.18 MB uncompressed. Measured
@@ -1662,6 +1664,7 @@ app.MapIndiPropertiesEndpoints();
 // indi-web profile, so a new rig doesn't start with picking drivers by hand
 // out of ~420 installed entries.
 app.MapIndiDetectEndpoints();
+app.MapRigIndiDriversEndpoints();
 // First-run equipment connection wizard: temp INDI probe profile on Linux,
 // completion flag + host info for the ASCOM/Alpaca path on Windows.
 app.MapSetupWizardEndpoints();

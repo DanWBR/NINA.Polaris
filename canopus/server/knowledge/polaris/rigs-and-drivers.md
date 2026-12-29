@@ -363,7 +363,51 @@ refresh the browser. Pull requests (changes proposed through GitHub)
 with additions for popular new hardware are welcome
 (the "Building and Contributing" chapter).
 
-## Rigs and Device Drivers / INDI drivers manager (embedded indi-web)
+## Rigs and Device Drivers / INDI drivers
+
+### Rigs and Device Drivers / INDI drivers / The drivers of each rig
+
+Each device needs its INDI driver running before Polaris can see it. The
+**INDI Drivers** tab in RIGS shows the list of drivers of the active rig,
+and Polaris starts that list for you.
+
+For each driver, the list says whether it is running and which device it
+found. A driver that runs without finding a device usually means that the
+device is unplugged or without power. A driver that is not installed on
+this host is marked too: look for its package under **Install drivers**.
+
+**Filling the list the first time:** you can do it in three ways.
+
+- **Detect equipment** looks at what is plugged into USB and proposes the
+  drivers. It can't tell which mount or focuser is behind a serial
+  adapter, so you choose those from a menu.
+- **Add a driver** searches the installed drivers by brand, model or kind
+  of device.
+- **Use these drivers** takes the drivers of a profile you already have in
+  indi-web (the program that runs the drivers, see below).
+
+Then press **Start drivers**.
+
+**Changing one driver:** adding a driver to a rig that is up starts only
+that driver, and **Stop**, **Restart** and **Remove** touch only the one
+you press. The other devices stay connected. If Polaris is capturing or
+guiding, it asks before it stops a driver.
+
+**Switching rigs:** when you choose another rig, Polaris starts the
+drivers of that rig in place of the ones that are running. Every device
+disconnects for a few seconds, so Polaris refuses the switch while it is
+capturing or guiding. If both rigs use the same drivers, they keep
+running. The drivers of the rig you used last are also the ones that
+start with the computer. A rig without a list doesn't change the drivers.
+
+A cloned rig starts with the same list, and changing it doesn't change
+the original.
+
+The list manages the drivers of the computer where Polaris runs. If
+Polaris is connected to an INDI server on another machine, the tab says
+so, and switching rigs leaves the drivers alone.
+
+### Rigs and Device Drivers / INDI drivers / The embedded indi-web panel
 
 Polaris's normal INDI client connects to a running `indiserver` on
 port 7624 and lists whatever drivers that server has already loaded.
@@ -375,10 +419,13 @@ loaded" trip means logging into the host over SSH (a remote
 command-line session), `pkill indiserver`, and relaunching with the
 new driver on the command line.
 
-The embedded **indi-web** panel removes that trip. indi-web
+**indi-web** removes that trip. indi-web
 [@knro_indiwebmanager] is the small web page that starts and stops
-INDI drivers; Polaris embeds it inside the RIGS tab, so you can
-start, stop, and configure INDI drivers from the browser. Unlike the
+INDI drivers. Polaris uses it to run the list of each rig, which it
+keeps in an indi-web profile with the name of the rig. You only need
+its own panel for what that list doesn't edit: drivers on another
+computer, custom drivers, and scripts that run with a driver. If you
+change the profile of a rig there, the list follows. Unlike the
 embedded PHD2 window, which needs xpra (a tool that streams a desktop
 program's window into the browser) to appear, indi-web is already a
 browser app: Polaris simply passes its traffic through its own web
@@ -395,7 +442,7 @@ you:
 - the telescope simulator and utility drivers without command-line
   wizardry.
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Requirements and install
+### Rigs and Device Drivers / INDI drivers / Requirements and install
 
 indi-web needs Linux or macOS (Windows is unsupported, since
 `indiserver` itself does not ship for Windows), Python 3.x with `pip`
@@ -457,34 +504,25 @@ are doing: indi-web has no authentication, so binding it to `0.0.0.0`
 (which accepts connections from any machine) re-exposes driver
 control to anyone on the LAN.
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Workflow
+### Rigs and Device Drivers / INDI drivers / Workflow
 
-Open the RIGS tab and scroll to the **INDI Drivers** section near the
-bottom of the page, below Accessories. A status pill shows the current
-state: **Running** (green, indi-web is up and the iframe is loaded),
-**Stopped** (installed but not running; click **Start**), **Not
-installed** (a `pip install` hint is shown inline), or **OS not
-supported** (a Windows banner with the reason).
+Open the RIGS tab and choose **INDI Drivers**. The first line shows the
+state of indi-web: **Running**, **Stopped** (installed but not running;
+click **Start**), **Not installed** (a `pip install` hint is shown
+inline), or **OS not supported** (a Windows banner with the reason).
+Starting the drivers of a rig starts indi-web too.
 
-Click **Start**; the iframe appears after a quick network check (a
-TCP probe) confirms indi-web is listening, typically one to three
-seconds. In the embedded UI, pick
-or create a profile, tick the drivers you want, and click **Server**,
-then **Start**. indi-web now owns the `indiserver` process, and
-Polaris's normal equipment cards see the loaded drivers in their
-device dropdowns. When you are done, click **Stop** in the Polaris
-control row; Polaris kills the child process tree cleanly.
-
-The INDI Drivers sub-tab: indi-web running embedded inside the RIGS tab, with the equipment profile, auto-start toggles, the driver list, and per-driver status.
+indi-web's own panel is at the bottom of the tab, closed. Open **indi-web
+panel (profiles, remote and custom drivers)** to use it.
 
 To have indi-web come up with Polaris itself, set
 `IndiWeb:AutoStart = true` in `appsettings.json`. With auto-start on,
 the service launches indi-web about three seconds after Polaris boots,
-and the INDI Drivers section shows the running iframe immediately on
-first open. Without it (the default), indi-web only runs when you
-click **Start**.
+and with it the drivers of the active rig. Without it (the default),
+indi-web only runs when you click **Start** or start the drivers of a
+rig.
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Installing a driver package
+### Rigs and Device Drivers / INDI drivers / Installing a driver package
 
 The driver you need is not always installed. A new camera, a focuser
 from a different maker, a GPS dongle: each lives in its own Debian
@@ -497,7 +535,7 @@ on this host, each with a short note on what it covers, whether it is
 already installed and at which version, and an **Install** button when
 it is available and missing. Clicking it downloads and installs the
 package, then restarts indi-web so the new drivers appear in the
-embedded UI. Nothing else is touched, and no device moves.
+search. Nothing else is touched, and no device moves.
 
 Two rules shape what the list contains, and both exist because of the
 same trap. INDI on Debian and Ubuntu comes from one of two places:
@@ -521,7 +559,7 @@ package is not in the repositories this host has configured. That is
 the case to solve at the terminal, with `apt` and the PPA
 instructions on the INDI site, rather than from this card.
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Restarting a wedged driver
+### Rigs and Device Drivers / INDI drivers / Restarting a wedged driver
 
 Sometimes a single INDI driver stops responding mid-session, most
 often a camera driver that stops delivering frames (a "dropped
@@ -530,12 +568,10 @@ capture eventually times out. Reconnecting the device does not fix
 this, because the stuck part is the driver process itself, not the
 Polaris-to-device link. The cure is to restart that one driver.
 
-When indi-web is running, the **Driver watchdog** panel at the top
-of the INDI Drivers sub-tab gives you two ways to do it:
+The INDI Drivers tab gives you two ways to do it:
 
-- **Per-driver restart.** Every running driver is listed with a
-  `↻ Restart` button that bounces just that driver on the
-  `indiserver`, through indi-web's REST API, leaving the other
+- **Per-driver restart.** Every running driver of the rig has a
+  **Restart** button that restarts just that one, leaving the other
   drivers untouched. This is far less disruptive than restarting the
   whole indi-web or the server.
 - **Auto-restart** (on by default). After repeated capture timeouts
@@ -555,7 +591,7 @@ tunable under the `IndiWatchdog` keys in `appsettings.json`
 (enable flag, timeout threshold and window, and the restart
 rate-limit and cap).
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Coexistence with the built-in simulator
+### Rigs and Device Drivers / INDI drivers / Coexistence with the built-in simulator
 
 Both `IndiWebManagerService` and the built-in simulator service
 (the "The Equipment Simulator" chapter) want to control `indiserver`. They get along, but
@@ -568,7 +604,7 @@ dry runs, leave indi-web stopped; the simulator service spawns its own
 `indiserver` via FIFO. If both run at once they race on the same FIFO
 and one of them loses commands.
 
-### Rigs and Device Drivers / INDI drivers manager (embedded indi-web) / Troubleshooting indi-web
+### Rigs and Device Drivers / INDI drivers / Troubleshooting indi-web
 
 **The banner says "indi-web not detected" but you installed it.**
 Polaris looks at the `PATH` of the user running Polaris. If you
