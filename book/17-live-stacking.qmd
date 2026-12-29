@@ -344,6 +344,11 @@ in a `checkpoints/` folder beside the target's subs, separate from the
 masters you save by hand. **Keep last** prunes to the most recent few so
 they do not pile up (0 keeps them all).
 
+A new rig starts with a checkpoint every 10 minutes that keeps the last
+two. A rig you created before v0.98.307 keeps the setting it has, which
+is off unless you turned it on. At full resolution, a checkpoint of a
+26 MP colour camera takes about 160 MB.
+
 Two things this buys you. First, a **safety net**: if the session is
 interrupted, the last checkpoint holds the integration up to that point
 rather than losing the night. Second, a **quality record**: each
