@@ -3709,5 +3709,13 @@
   "Following {name}: it moved {px} px since the first frame": true,
   "The plate solve failed, so this stack is on the stars": true,
   "{name} is not in this field, so this stack is on the stars": true,
-  "{name} is in this field": true
+  "{name} is in this field": true,
+  "Predictive PEC": true,
+  "Predictive weight": true,
+  "Worm period (s)": true,
+  "Measure the worm period while guiding": true,
+  "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": true,
+  "Predicting, worm period {s} s": true,
+  "Learning the gear: {p}%, worm period {s} s": true,
+  "Predictive PEC settings failed": true
 }

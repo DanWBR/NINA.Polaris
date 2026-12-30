@@ -6850,15 +6850,13 @@
                             </template>
                         </select>
                     </div>
-                    <!-- Dec gets the same list MINUS predictive: that algorithm
-                         feed-forwards worm-gear periodic error, which only the
-                         RA axis has. Offering it on Dec was a real user
-                         complaint, and the guider ignores it there anyway. -->
+                    <!-- Dec gets the same list without PPEC, which predicts the
+                         periodic error of the RA gear. -->
                     <div class="equip-driver-row" style="margin-top:6px">
                         <label class="equip-driver-label">Dec algo</label>
                         <select class="equip-select equip-driver-select"
                                 @change="setNativeAlgorithm('dec', $event.target.value)">
-                            <template x-for="a in nativeGuideAlgorithms.filter(x => x.id !== 'predictive')" :key="'gdec-'+a.id">
+                            <template x-for="a in nativeGuideAlgorithms.filter(x => x.id !== 'ppec')" :key="'gdec-'+a.id">
                                 <option :value="a.id" :selected="nativeDecAlgorithm === a.id" x-text="a.name"></option>
                             </template>
                         </select>
@@ -6880,36 +6878,39 @@
                         alignment slightly off so the drift always pushes the same
                         way, and correct only against it.
                     </div>
-                    <!-- Predictive (PE + drift) tuning, shown only when RA uses
-                         the predictive algorithm. -->
-                    <div x-show="nativeRaAlgorithm === 'predictive'"
+                    <!-- PPEC (PHD2's Predictive PEC), shown only when RA uses it. The
+                         reactive weight is the RA aggressiveness slider. -->
+                    <div x-show="nativeRaAlgorithm === 'ppec'"
                          style="margin-top:8px; padding:8px; border:1px solid var(--border); border-radius:8px">
-                        <div class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px">Predictive (PE + drift)</div>
-                        <div class="cal-corr-grid">
-                            <label class="gb-field">Worm period (s, 0=auto)
-                                <input type="number" min="0" max="2000" step="1"
-                                       :value="nativePredictiveWormPeriodSec"
-                                       @change="setNativePredictive('nativePredictiveWormPeriodSec', $event.target.value)">
-                            </label>
-                            <label class="gb-field">History (samples)
-                                <input type="number" min="32" max="4096" step="16"
-                                       :value="nativePredictiveWindowSamples"
-                                       @change="setNativePredictive('nativePredictiveWindowSamples', $event.target.value)">
-                            </label>
-                        </div>
-                        <div class="guide-aggr-row" style="margin-top:8px">
-                            <label>Feed-forward blend
-                                <span class="text-muted" x-text="Number(nativePredictiveBlend).toFixed(2)"></span>
+                        <div class="text-muted" style="font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px">Predictive PEC</div>
+                        <div class="guide-aggr-row">
+                            <label>Predictive weight
+                                <span class="text-muted" x-text="Math.round(nativePpecPredictiveWeight * 100) + '%'"></span>
                             </label>
                             <input type="range" min="0" max="1" step="0.05"
-                                   :value="nativePredictiveBlend"
-                                   @input="nativePredictiveBlend = Number($event.target.value)"
-                                   @change="setNativePredictive('nativePredictiveBlend', $event.target.value)">
+                                   :value="nativePpecPredictiveWeight"
+                                   @input="nativePpecPredictiveWeight = Number($event.target.value)"
+                                   @change="setNativePpec({ predictiveWeight: Number($event.target.value) })">
                         </div>
+                        <div class="cal-corr-grid" style="margin-top:8px">
+                            <label class="gb-field">Worm period (s)
+                                <input type="number" min="10" max="2000" step="1"
+                                       :value="Math.round(nativePpecPeriodSec * 10) / 10"
+                                       @change="setNativePpec({ periodSec: Number($event.target.value) })">
+                            </label>
+                        </div>
+                        <label class="equip-driver-row" style="margin-top:6px; gap:6px; cursor:pointer">
+                            <input type="checkbox" :checked="nativePpecAutoPeriod"
+                                   @change="setNativePpec({ autoPeriod: $event.target.checked })">
+                            <span style="font-size:12px">Measure the worm period while guiding</span>
+                        </label>
+                        <div class="text-muted" style="font-size:12px; margin-top:6px"
+                             x-show="guider.guiding && guider.ppec" x-text="ppecStatusText()"></div>
                         <div class="hint" style="margin-top:6px">
-                            Learns the worm-gear periodic error + drift and corrects ahead of
-                            it. Leave the period on auto; raise the blend for stronger
-                            feed-forward. Falls back to reactive guiding until it locks on.
+                            Learns the periodic error of the RA gear and corrects it before
+                            it shows. It needs two worm periods to learn, and until then it
+                            guides like Hysteresis. RA aggressiveness sets how much of the
+                            measured error is corrected; PHD2 uses 60%.
                         </div>
                     </div>
                     <!-- ZFilter tuning, shown only when an axis uses the ZFilter algorithm. -->

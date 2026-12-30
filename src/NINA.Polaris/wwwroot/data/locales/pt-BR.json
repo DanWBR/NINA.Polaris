@@ -5867,5 +5867,13 @@
   "Following {name}: it moved {px} px since the first frame": "Seguindo {name}: moveu {px} px desde o primeiro frame",
   "The plate solve failed, so this stack is on the stars": "O plate solve falhou, então este stack está nas estrelas",
   "{name} is not in this field, so this stack is on the stars": "{name} não está neste campo, então este stack está nas estrelas",
-  "{name} is in this field": "{name} está neste campo"
+  "{name} is in this field": "{name} está neste campo",
+  "Predictive PEC": "PEC preditivo",
+  "Predictive weight": "Peso da previsão",
+  "Worm period (s)": "Período do sem-fim (s)",
+  "Measure the worm period while guiding": "Medir o período do sem-fim durante a guiagem",
+  "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Aprende o erro periódico da engrenagem de RA e o corrige antes que apareça. Precisa de dois períodos do sem-fim para aprender e, até lá, guia como o Hysteresis. A Agressividade RA define quanto do erro medido é corrigido; o PHD2 usa 60%.",
+  "Predicting, worm period {s} s": "Prevendo, período do sem-fim de {s} s",
+  "Learning the gear: {p}%, worm period {s} s": "Aprendendo a engrenagem: {p}%, período do sem-fim de {s} s",
+  "Predictive PEC settings failed": "Falha ao salvar os ajustes do PEC preditivo"
 }

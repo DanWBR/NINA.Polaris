@@ -1087,7 +1087,7 @@ public class EquipmentProfile {
     public int NativeMaxDecDurationMs { get; set; } = 2500;
 
     /// <summary>Native guider RA-axis algorithm: hysteresis (default),
-    /// lowpass, lowpass2, predictive, or identity.</summary>
+    /// resistswitch, lowpass, lowpass2, zfilter, ppec, or identity.</summary>
     public string NativeRaAlgorithm { get; set; } = "hysteresis";
 
     /// <summary>Native guider Dec-axis algorithm: resistswitch (default),
@@ -1099,6 +1099,19 @@ public class EquipmentProfile {
     /// ways), north or south (one direction only, for mounts whose Dec
     /// backlash makes reversals unreliable), or off (no Dec guiding).</summary>
     public string NativeDecGuideMode { get; set; } = "auto";
+
+    /// <summary>PPEC (PHD2's Predictive PEC): the part of the predicted gear
+    /// error added to each RA correction, 0..1. The reactive part is
+    /// <see cref="NativeRaAggression"/>. PHD2's default is 0.5.</summary>
+    public double NativePpecPredictiveWeight { get; set; } = 0.5;
+
+    /// <summary>PPEC: worm period in seconds. While
+    /// <see cref="NativePpecAutoPeriod"/> is on it is where the estimate starts,
+    /// and the measured value is saved here when guiding stops. PHD2 starts at 200.</summary>
+    public double NativePpecPeriodSec { get; set; } = 200.0;
+
+    /// <summary>PPEC: measure the worm period from the guiding data.</summary>
+    public bool NativePpecAutoPeriod { get; set; } = true;
 
     /// <summary>Predictive algorithm: worm period in seconds for the periodic-error
     /// feed-forward. 0 = auto-estimate from the guiding history.</summary>

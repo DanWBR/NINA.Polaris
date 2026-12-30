@@ -94,7 +94,7 @@ equipment's calibration; other saved ones stay.
 ## Guiding parameters
 
 - **RA algo / Dec algo** - Hysteresis / Lowpass / Lowpass2 / Resist-Switch /
-  ZFilter / Identity, plus Predictive (PE + drift) on RA (defaults: Hysteresis RA,
+  ZFilter / Identity, plus Predictive PEC on RA (defaults: Hysteresis RA,
   Resist-Switch Dec, PHD2's defaults).
 - **Aggressiveness (RA / Dec)** - the fraction of the measured error corrected each
   frame, 10-150 % (default 70 %). Lower is gentler and slower, higher is snappier
@@ -109,21 +109,19 @@ equipment's calibration; other saved ones stay.
   slightly off so the drift always pushes the same way, and correct only against
   it. *Off* stops Dec guiding entirely. The algorithm still sees every error; the
   mode is applied at the pulse stage.
-- **Predictive (PE + drift)** - a feed-forward algorithm that *learns* the mount's
-  periodic error (worm-gear sinusoid) plus slow drift from the recent guiding
-  history and corrects *ahead* of the error instead of only chasing it, similar in
-  spirit to PHD2's Predictive PEC. It is offered on **RA only**, because the worm
-  periodic error it models has no declination analogue. When you pick it a small
-  panel appears:
-  - **Worm period (s, 0 = auto)** - your mount's worm period if you know it;
-    leave at 0 to auto-estimate it from the guiding history.
-  - **History (samples)** - how many recent frames feed the fit (≈ two worm
-    periods; default 256).
-  - **Feed-forward blend** - slider, 0 to 1: how strongly the prediction is applied
-    on top of the reactive baseline (default 0.7; lower is gentler).
-  It always falls back to reactive guiding until the model locks on, so it never
-  guides worse than the default. The guide graph overlays a **dashed predicted
-  curve** (amber = RA, pale-cyan = Dec) so you can see the model tracking the error.
+- **Predictive PEC** - PHD2's algorithm, ported from its source code. It learns
+  the periodic error of the RA gear (the pattern that repeats with every turn of
+  the worm) and corrects the next stretch before it shows. It is offered on
+  **RA only**. It needs two turns of the worm to learn, and until then it guides
+  like Hysteresis. Once it has learned, it also goes on correcting while the star
+  is lost, and a dither doesn't erase the model. Its panel has:
+  - **Predictive weight** - how much of the prediction is added to each
+    correction (default 50 %).
+  - **Worm period (s)** - the time of one turn of the worm, if you know it.
+  - **Measure the worm period while guiding** - on by default. The measured
+    period is saved on the rig when guiding stops.
+  The RA aggressiveness slider is PHD2's reactive weight, and PHD2 uses 60 % here.
+  The guide graph draws the RA error the model expects as a **dashed amber line**.
 - **Dec backlash comp (auto-measured)** - applies the slack take-up measured
   during calibration on a Dec direction reversal. Disabled if calibration didn't
   measure a backlash.

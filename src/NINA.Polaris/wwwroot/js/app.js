@@ -1842,10 +1842,10 @@ function ninaApp() {
         nativeCalibrationStepMs: 1000,
         nativeMaxRaDurationMs: 2500,
         nativeMaxDecDurationMs: 2500,
-        // Predictive (PE + drift) tuning, per-rig.
-        nativePredictiveWormPeriodSec: 0,   // 0 = auto-estimate
-        nativePredictiveWindowSamples: 256,
-        nativePredictiveBlend: 0.7,
+        // PPEC (PHD2's Predictive PEC), per-rig.
+        nativePpecPredictiveWeight: 0.5,
+        nativePpecPeriodSec: 200,
+        nativePpecAutoPeriod: true,
         nativeZFilterExpFactor: 2.0,        // ZFilter exposure factor (PHD2 default)
         nativeGuideAlgorithms: [
             { id: 'hysteresis', name: 'Hysteresis' },
@@ -1853,9 +1853,9 @@ function ninaApp() {
             { id: 'lowpass', name: 'Lowpass' },
             { id: 'lowpass2', name: 'Lowpass2' },
             { id: 'zfilter', name: 'ZFilter' },
-            // No 'predictive' here: PHD2 has no such algorithm, and the native
-            // guider is meant to behave exactly like PHD2. The implementation
-            // stays in the tree (PredictiveAlgorithm.cs) but nothing offers it.
+            // PHD2's, RA only. A rig saved with the older 'predictive', which was
+            // Polaris's own, guides with Hysteresis.
+            { id: 'ppec', name: 'Predictive PEC' },
             { id: 'identity', name: 'Identity' },
         ],
 
@@ -27708,11 +27708,11 @@ function ninaApp() {
             // + frame counts already merged from the WS by matching on slot index.
             this._hydrateExtraImagers(rig.extraImagers || []);
             this.nativeRaAlgorithm = rig.nativeRaAlgorithm || 'hysteresis';
-            // Predictive is RA-only now (worm-gear PE has no Dec analogue), so a
-            // rig saved with it on Dec reads back as the default, matching what
-            // the guider actually builds.
+            if (this.nativeRaAlgorithm === 'predictive') this.nativeRaAlgorithm = 'hysteresis';
+            // Prediction is RA only, so a rig saved with it on Dec reads back as
+            // the default, matching what the guider actually builds.
             this.nativeDecAlgorithm = rig.nativeDecAlgorithm || 'resistswitch';
-            if (this.nativeDecAlgorithm === 'predictive') this.nativeDecAlgorithm = 'resistswitch';
+            if (['predictive', 'ppec'].includes(this.nativeDecAlgorithm)) this.nativeDecAlgorithm = 'resistswitch';
             this.nativeDecGuideMode = rig.nativeDecGuideMode || 'auto';
             this.nativeBacklashComp = !!rig.nativeBacklashComp;
             this.nativeMultiStar = rig.nativeMultiStar !== false;
@@ -27720,9 +27720,9 @@ function ninaApp() {
             this.nativeCalibrationStepMs = rig.nativeCalibrationStepMs || 1000;
             this.nativeMaxRaDurationMs = rig.nativeMaxRaDurationMs || 2500;
             this.nativeMaxDecDurationMs = rig.nativeMaxDecDurationMs || 2500;
-            this.nativePredictiveWormPeriodSec = rig.nativePredictiveWormPeriodSec || 0;
-            this.nativePredictiveWindowSamples = rig.nativePredictiveWindowSamples || 256;
-            this.nativePredictiveBlend = (rig.nativePredictiveBlend ?? 0.7);
+            this.nativePpecPredictiveWeight = rig.nativePpecPredictiveWeight ?? 0.5;
+            this.nativePpecPeriodSec = rig.nativePpecPeriodSec || 200;
+            this.nativePpecAutoPeriod = rig.nativePpecAutoPeriod !== false;
             this.nativeZFilterExpFactor = (rig.nativeZFilterExpFactor && rig.nativeZFilterExpFactor >= 1)
                 ? rig.nativeZFilterExpFactor : 2.0;
             this.nativePierSideHandling = rig.nativePierSideHandling || 'mirror';
@@ -28659,9 +28659,6 @@ function ninaApp() {
                 guideCameraDriver: this.guideCameraDriver || rig.guideCameraDriver || 'indi',
                 nativeRaAlgorithm: this.nativeRaAlgorithm || rig.nativeRaAlgorithm || 'hysteresis',
                 nativeDecAlgorithm: this.nativeDecAlgorithm || rig.nativeDecAlgorithm || 'resistswitch',
-                nativePredictiveWormPeriodSec: this.nativePredictiveWormPeriodSec ?? rig.nativePredictiveWormPeriodSec ?? 0,
-                nativePredictiveWindowSamples: this.nativePredictiveWindowSamples || rig.nativePredictiveWindowSamples || 256,
-                nativePredictiveBlend: this.nativePredictiveBlend ?? rig.nativePredictiveBlend ?? 0.7,
                 nativeZFilterExpFactor: this.nativeZFilterExpFactor || rig.nativeZFilterExpFactor || 2.0,
                 telescope: this.equipMountChoice || rig.telescope,
                 telescopeDriver: this.mountDriver || rig.telescopeDriver || 'indi',
@@ -39482,28 +39479,40 @@ function ninaApp() {
             this._persistRigSelection({ [field]: v });
         },
 
-        // Predictive (PE + drift) tuning. Persists to the rig AND applies live
-        // to the running native guider via the dedicated endpoint (mirrors the
-        // aggression path).
-        async setNativePredictive(field, value) {
-            let v = Number(value);
-            if (!isFinite(v)) v = 0;
-            if (field === 'nativePredictiveWormPeriodSec') v = Math.max(0, Math.min(2000, v));
-            else if (field === 'nativePredictiveWindowSamples') v = Math.max(32, Math.min(4096, Math.round(v)));
-            else if (field === 'nativePredictiveBlend') v = Math.max(0, Math.min(1, v));
-            this[field] = v;
-            this._persistRigSelection({ [field]: v });
+        // PPEC settings. The server saves them on the rig and applies them to the
+        // running guider; only what changed is sent, because the guider itself
+        // updates the worm period it measured.
+        async setNativePpec(change) {
+            const n = (v, lo, hi, d) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d;
+            if ('predictiveWeight' in change) change.predictiveWeight = n(change.predictiveWeight, 0, 1, 0.5);
+            if ('periodSec' in change) change.periodSec = n(change.periodSec || NaN, 10, 2000, 200);
             try {
-                await this.apiPost('/api/guider/settings/predictive', null, {
+                const r = await this.apiFetch('/api/guider/settings/ppec', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        wormPeriodSec: this.nativePredictiveWormPeriodSec,
-                        windowSamples: this.nativePredictiveWindowSamples,
-                        blend: this.nativePredictiveBlend
-                    })
+                    body: JSON.stringify(change)
                 });
-            } catch (e) { /* guider may be disconnected; the rig save still persists */ }
+                const s = await r.json();
+                const saved = {
+                    nativePpecPredictiveWeight: s.predictiveWeight,
+                    nativePpecPeriodSec: s.periodSec,
+                    nativePpecAutoPeriod: s.autoPeriod
+                };
+                Object.assign(this, saved);
+                const rig = this.rigs?.find(x => x.id === this.activeRigId);
+                if (rig) Object.assign(rig, saved);
+            } catch (e) { this.toastFail('Predictive PEC settings failed', e); }
+        },
+
+        // What PPEC knows right now, for its panel in GUIDE.
+        ppecStatusText() {
+            const p = this.guider.ppec;
+            if (!p) return '';
+            const s = Math.round(p.periodSec);
+            return p.learned >= 1
+                ? this.$t('Predicting, worm period {s} s').replace('{s}', s)
+                : this.$t('Learning the gear: {p}%, worm period {s} s')
+                    .replace('{p}', Math.floor(p.learned * 100)).replace('{s}', s);
         },
 
         // ZFilter exposure factor. Persists to the rig (applied when the native
@@ -55334,6 +55343,7 @@ function ninaApp() {
                         minMoveRaPx: g.minMoveRaPx ?? this.guider.minMoveRaPx ?? 0.15,
                         minMoveDecPx: g.minMoveDecPx ?? this.guider.minMoveDecPx ?? 0.15,
                         decGuideMode: g.decGuideMode ?? this.guider.decGuideMode ?? 'auto',
+                        ppec: g.ppec || null,
                         lastAlert: g.lastAlert || null,
                         lastAlertSeverity: g.lastAlertSeverity || 'warn',
                         lastAlertAt: g.lastAlertAt || null,

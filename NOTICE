@@ -62,6 +62,8 @@ license files. Notable copyleft / restricted components:
                                       via postMessage)
   * noVNC .......................... MPL-2.0 + BSD
   * PHD2 (ported guiding math) ..... BSD-3-Clause (licenses/PHD2-LICENSE.txt)
+  * PHD2 Predictive PEC (ported) ... BSD-3-Clause, Max Planck Society
+                                      (licenses/PHD2-PPEC-LICENSE.txt)
   * GraXpert AI models ............. CC BY-NC-SA 4.0 (NonCommercial) -
                                       distributed as an OPTIONAL separate
                                       download, not part of this AGPL work

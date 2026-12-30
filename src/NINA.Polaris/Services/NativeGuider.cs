@@ -501,6 +501,8 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
             }
         }
         BuildAlgorithms();
+        _raAlgo.GuidingStarted(startMount.RightAscension, startSide);
+        _decAlgo.GuidingStarted(startMount.RightAscension, startSide);
         await BuildMultiStarAsync(ct);
         lock (_settleLock) {
             _settleThresholdPx = settlePixels;
@@ -607,8 +609,14 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
         // re-reads each secondary where it actually is once the primary has
         // settled at the new lock.
         _multiStar.NoteLockPositionMoved();
-        _raAlgo.Reset();
-        _decAlgo.Reset();
+        var (ditherRa, ditherDec) = _calibration.IsValid
+            ? MountCoordTransform.CameraToMount(_calibration, offX, offY)
+            : (offX, offY);
+        // Positive RA is where a west pulse moves the star, which turns the
+        // worm ahead of the clock.
+        double siderealPx = SiderealRatePx();
+        _raAlgo.Dithered(ditherRa, siderealPx);
+        _decAlgo.Dithered(ditherDec, siderealPx);
         // Installed as one unit against the guide loop's settle update: a settle
         // still running from a previous dither (or from the start of guiding) is
         // simply replaced, and the loop's next frame measures against this one.
@@ -623,9 +631,6 @@ public sealed partial class NativeGuider : IGuider, IDisposable {
             _settleErrPx = mag; _settleBelowSec = 0; _settleElapsedSec = 0;
             _settler = new GuidingSettler(settlePixels, settleTime, settleTimeout, NowMs());
         }
-        var (ditherRa, ditherDec) = _calibration.IsValid
-            ? MountCoordTransform.CameraToMount(_calibration, offX, offY)
-            : (offX, offY);
         Dithered?.Invoke(new GuideDitherInfo(ditherRa, ditherDec, _lockX, _lockY));
         _logger.LogInformation("Native dither: {Px}px (raOnly={RaOnly})", pixels, raOnly);
         return Task.CompletedTask;

@@ -115,23 +115,23 @@ public static class GuiderEndpoints {
             return Results.Ok(new { decGuideMode = mode });
         });
 
-        // Predictive (PE + drift) tuning for the native guider: worm period
-        // (s; 0 = auto-estimate), history window (samples), feed-forward blend
-        // (0..1). Persisted on the active rig + applied live.
-        group.MapPut("/settings/predictive", (PredictiveDto dto,
+        // PPEC (PHD2's Predictive PEC): predictive weight 0..1, worm period in
+        // seconds and whether to measure it. Saved on the active rig and
+        // applied to the running guider, which keeps what it has learned.
+        group.MapPut("/settings/ppec", (PpecDto dto,
                 ActiveGuiderProvider guiders, ProfileService profiles) => {
             var rig = profiles.ActiveEquipmentProfile;
             if (rig == null) return Results.BadRequest(new { error = "No active rig." });
-            double worm = Math.Max(0.0, dto.WormPeriodSec);
-            int window = Math.Clamp(dto.WindowSamples, 32, 4096);
-            double blend = Math.Clamp(dto.Blend, 0.0, 1.0);
+            double weight = Math.Clamp(dto.PredictiveWeight ?? rig.NativePpecPredictiveWeight, 0.0, 1.0);
+            double period = Math.Clamp(dto.PeriodSec ?? rig.NativePpecPeriodSec, 10.0, 2000.0);
+            bool auto = dto.AutoPeriod ?? rig.NativePpecAutoPeriod;
             profiles.UpdateEquipmentProfile(rig.Id, r => {
-                r.NativePredictiveWormPeriodSec = worm;
-                r.NativePredictiveWindowSamples = window;
-                r.NativePredictiveBlend = blend;
+                r.NativePpecPredictiveWeight = weight;
+                r.NativePpecPeriodSec = period;
+                r.NativePpecAutoPeriod = auto;
             });
             (guiders.Active as NativeGuider)?.ApplyAlgorithmSettings();
-            return Results.Ok(new { wormPeriodSec = worm, windowSamples = window, blend });
+            return Results.Ok(new { predictiveWeight = weight, periodSec = period, autoPeriod = auto });
         });
 
         // ----- Native dark library / bad-pixel map -----
@@ -952,7 +952,7 @@ public static class GuiderEndpoints {
     public record AggressionDto(double Ra, double Dec);
     public record MinMoveDto(double Ra, double Dec);
     public record DecGuideModeDto(string? Mode);
-    public record PredictiveDto(double WormPeriodSec, int WindowSamples, double Blend);
+    public record PpecDto(double? PredictiveWeight, double? PeriodSec, bool? AutoPeriod);
     public record ModeBody(string? Mode);
     public record FramesBody(int Frames);
     public record ImportCalibrationBody(NativeCalibrationData? Calibration);
