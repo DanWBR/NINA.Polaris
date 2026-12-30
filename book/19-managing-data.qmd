@@ -109,7 +109,7 @@ The card also shows, in one line, where tonight's light will land and
 what it will be called, which is faster than reasoning about the
 tokens. The processing
 stages described in the next chapters add their own subtrees under the
-same rig folder: `calibration/masters/` for master frames,
+same rig folder: `calibration/{Camera}/masters/` for master frames,
 `calibrated/` for calibrated lights, `integrated/` for stacked
 masters and their `composed/` channel combinations, and
 `processed/` for exported bitmaps (@sec-studio, @sec-mono-lrgb).

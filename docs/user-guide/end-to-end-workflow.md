@@ -228,17 +228,20 @@ frames, switch to **STUDIO**.
 
 ### 3a. Build masters
 
-In the frame browser, filter by **Type = Bias** (or Dark, or Flat).
-Select all the frames in a matching set (Shift-click range,
-Ctrl-click toggle) and click **Create master**.
+In **Stacking**, add all the frames of a matching set to the **Biases**
+(or **Darks**, or **Flats**) tab. Then open **Process**, **Advanced
+(per-stage)**, and click **Master Bias** (or **Master Dark**, **Master
+Flat**).
 
-- Polaris reads `IMAGETYP` from the FITS header and pre-selects
-  the master type.
+> **Quicker**: add the lights and the calibration frames to their tabs and
+> press **Run** in **Process**. It builds the masters, calibrates and
+> integrates in one go, so you can skip to step 5.
+
 - Pick integration method: **Sigma-clipped mean** (3σ, 2 iterations)
   is the default and the right choice for most cases. Use Median
   for very small stacks.
 - Output lands in
-  `{ImageOutputDir}/{Rig}/calibration/masters/master_{type}_{key}.fits`
+  `{ImageOutputDir}/{Rig}/calibration/{Camera}/masters/master_{type}_{key}_x{N}.fits`
   with `NSUBS` and `INTMETH` headers.
 
 Repeat for each calibration type and key (per filter for flats, per
@@ -246,14 +249,12 @@ Repeat for each calibration type and key (per filter for flats, per
 
 ### 3b. Calibrate the lights
 
-Back in the frame browser, filter by **Type = Light** for tonight's
-target. Select all of them and click **Calibrate**.
+Add tonight's lights to the **Lights** tab and click **Calibrate Lights**.
 
-- The auto-match picker shows which master dark / flat / bias it
-  paired with each light group, you can override per group from the
-  dropdowns.
-- Pixel math: `(light - dark - bias) / (flat - flatDark) ×
-  mean(flat - flatDark)`.
+- Polaris finds the matching master dark, flat and bias for each light.
+- Pixel math: `(light - dark) / (flat - flatDark) ×
+  mean(flat - flatDark)`. The bias is subtracted only when there isn't a
+  dark, because a dark already contains it.
 - Output: `calibrated/{Target}/{Filter}/cal_{originalName}.fits`.
   Calibrated frames get a badge in the browser.
 
@@ -263,11 +264,11 @@ Detail: [STUDIO, light calibration](studio.md#light-calibration).
 
 ## 4. Integrate
 
-In STUDIO, filter by the calibrated frames you just produced. Select
-them all and click **Integrate**.
+Put the calibrated frames you just produced in the **Lights** tab and
+click **Integrate**.
 
 > **Mono shooters**: integrate produces one master per filter (a
-> separate `master_*.fits` under each filter sub-directory). After
+> separate `master_light_*.fits` under each filter sub-directory). After
 > the per-filter integration step, jump to the
 > [Mono LRGB workflow](lrgb-mono-workflow.md) to combine those
 > per-filter masters into a single RGB or LRGB file using the
@@ -283,15 +284,14 @@ them all and click **Integrate**.
 
 Pick:
 
-- **Integration method**: Average for max SNR, Sigma-clipped average
-  for outlier rejection (recommended for stacks ≥ 10), Median for
-  noisy data.
-- **Normalization**: Scale to mean is a safe default; turns off
-  per-frame exposure variability.
-- **Weighting**: per-frame HFR weight when seeing varied across the
-  night.
+- **Integration method**: Mean for max SNR, Sigma-clipped mean
+  for outlier rejection (recommended for stacks ≥ 10), or Median.
+- **Drizzle scale**: 1x, unless your data is undersampled.
 
-Output: `integrated/{Target}/{Filter}/master_{Target}_{Filter}_{N}x{Exp}s.fits`
+If the seeing varied across the night, click **Grade frames** first and
+leave out the weak subs.
+
+Output: `integrated/{Target}/{Filter}/master_light_{Target}_{Filter}_x{N}_{total}s.fits`
 with `NCOMBINE`, `EXPTOTAL`, `INTMETH`, `REJECT` headers. The
 result is your **master light**, the single frame you will polish
 in the next two steps.
@@ -311,10 +311,10 @@ The recommended order is **BGE → Denoise → Decon**. Each step
 writes a sibling FITS:
 
 ```
-master_M31_L_120x180s.fits             ← integration output
-master_M31_L_120x180s_bge.fits         ← after BGE
-master_M31_L_120x180s_bge_denoise.fits ← after Denoise
-master_M31_L_120x180s_bge_denoise_decon_objects.fits
+master_light_M31_L_x120_21600s.fits             ← integration output
+master_light_M31_L_x120_21600s_bge.fits         ← after BGE
+master_light_M31_L_x120_21600s_bge_denoise.fits ← after Denoise
+master_light_M31_L_x120_21600s_bge_denoise_decon_objects.fits
 ```
 
 ### 5a. Background extraction (BGE)
@@ -486,7 +486,7 @@ scope.
 | 2c. AUTORUN start (120 × 180 s) | 6 hours | 120 lights on disk |
 | 3a. Build masters (already on disk) | 1 min | bias, dark, flat masters |
 | 3b. Calibrate 120 lights | 3 min | 120 cal_*.fits |
-| 4. Integrate | 4 min | `master_M31_L_120x180s.fits` |
+| 4. Integrate | 4 min | `master_light_M31_L_x120_21600s.fits` |
 | 5a. GraXpert BGE in browser | 30 s | `_bge.fits` |
 | 5b. GraXpert Denoise (FP32, desktop) | 90 s | `_bge_denoise.fits` |
 | 5c. GraXpert Decon Objects | 2 min | `_bge_denoise_decon_objects.fits` |

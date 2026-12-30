@@ -38,46 +38,54 @@ OpenSeadragon pan/zoom + side panels:
 - **Export**, JPG / PNG / TIFF 16-bit; lands in
   `{ImageOutputDir}/{Rig}/processed/{Target}/`
 
+## One-click stacking
+
+In **Stacking**, add your files to the **Lights**, **Biases**, **Darks** and
+**Flats** tabs, and press **Run** in **Process**. Polaris builds the masters,
+calibrates the lights, can drop the weak subs, and integrates. Only the
+lights are required, and a tab may hold one finished master instead of raw
+frames.
+
+Every stage also has its own button under **Advanced (per-stage)**.
+
 ## Master generation
 
-Select N frames (Shift-click range, Ctrl-click toggle) → **Create
-master** button:
+Fill a calibration tab with frames that belong together, then press **Master
+Dark**, **Master Flat** or **Master Bias**. All of them go into one master.
 
-- **Type auto-detection** from FITS `IMAGETYP` header, Bias / Dark /
-  Flat
 - **Integration method**: Median (robust) / Mean / Sigma-clipped mean
-  (3σ, 2 iterations default)
+  (3σ, 2 iterations, the default)
 - **Progress bar** + per-frame tick
 
-Output: `calibration/masters/master_{type}_{key}.fits` with FITS
-header annotations (`NSUBS=N`, `INTMETH=...`). Auto-indexed in the
+Output: `{Rig}/calibration/{Camera}/masters/master_{type}_{key}_x{N}.fits`
+with FITS header annotations (`NSUBS=N`, `INTMETH=...`). Auto-indexed in the
 library.
 
 ## Light calibration
 
-Select calibrated frames + **Calibrate** button:
+**Calibrate Lights** finds for each light the matching master in the library:
 
-- Picks the matching **master dark** + **master flat** + **master bias**
-  by (Exposure, Gain, Filter), auto-match with override dropdowns
-- Pixel math: `(light − dark − bias) / (flat − flatDark) × mean(flat
-  − flatDark)`
-- Output: `calibrated/{Target}/{Filter}/cal_{originalName}.fits`
+- the dark by camera, exposure and gain, the flat by camera, filter and gain,
+  the bias by camera and gain
+- Pixel math: `(light − dark) / (flat − flatDark) × mean(flat − flatDark)`.
+  The bias is subtracted only when there isn't a dark
+- Output: `{Rig}/calibrated/{Target}/{Filter}/cal_{originalName}.fits`
 - Frames appear in the library with badge "calibrated"
 
 ## Batch alignment + integration
 
-Select calibrated lights → **Integrate** button:
+Put calibrated lights in the **Lights** tab → **Integrate** button:
 
-- **Alignment**, StarDetector + StarMatcher (same engine as live
-  stack) computes per-frame affine transforms relative to the best-HFR
-  reference frame
-- **Integration method**, Average / Median / Sigma-clipped average /
-  Winsorized
-- **Normalization**, None / Scale to mean / Multiplicative
-- **Outlier rejection**, Cosmetic correction + sigma rejection
-- **Weighting**, Optional per-frame HFR weight
+- **Alignment**: StarDetector + StarMatcher (same engine as live stack)
+  compute per-frame affine transforms onto the light with the most stars
+- **Integration method**: Mean / Median / Sigma-clipped mean (recommended),
+  which removes satellite trails and cosmic rays
+- **Different exposures**: lights of different lengths are scaled to the
+  reference's exposure and weighted by their noise (not with drizzle)
+- **Weak subs**: **Grade frames** ranks the lights by stars, HFR and shape,
+  so you can leave the worst out before integrating
 
-Output: `integrated/{Target}/{Filter}/master_{Target}_{Filter}_{N}x{Exp}s.fits`
+Output: `{Rig}/integrated/{Target}/{Filter}/master_light_{Target}_{Filter}_x{N}_{total}s.fits`
 with `NCOMBINE`, `EXPTOTAL`, `INTMETH`, `REJECT` headers.
 
 ### Drizzle (super-resolution)

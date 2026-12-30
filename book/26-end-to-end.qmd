@@ -140,33 +140,36 @@ AUTORUN passes with the corresponding image type, or use the flat
 wizard (@sec-autorun). With everything on disk, switch to STUDIO
 (@sec-studio for every dialog described briefly here).
 
-**Build masters.** Filter the frame browser by type (Bias, then
-Dark, then Flat), select each matching set, and click **Create
-master**. Polaris reads the frame type from the FITS header and
-pre-selects the master type; the sigma-clipped mean default is
+The quick way is to add the lights, biases, darks and flats to their tabs
+in **Stacking** and press **Run** in **Process**, which does this section
+and the next one in one go. To go one stage at a time, open **Advanced
+(per-stage)** there.
+
+**Build masters:** Add each matching set to its tab (**Biases**,
+**Darks**, **Flats**) and click **Master Bias**, **Master Dark** or
+**Master Flat**. The sigma-clipped mean default is
 right for most cases. Masters land in
-`{ImageOutputDir}/{Rig}/calibration/masters/`. Repeat per
+`{ImageOutputDir}/{Rig}/calibration/{Camera}/masters/`. Repeat per
 calibration type and key: per filter for flats, per exposure and
 gain for darks.
 
-**Calibrate the lights.** Filter by tonight's lights, select all,
-click **Calibrate**. The auto-match picker shows which master dark,
-flat, and bias it paired with each group, with per-group overrides.
+**Calibrate the lights:** Add tonight's lights to the **Lights** tab and
+click **Calibrate Lights**. Polaris finds the matching master dark,
+flat, and bias for each one.
 Calibrated frames land in
 `calibrated/{Target}/{Filter}/cal_{originalName}.fits` and get a
 badge in the browser.
 
 ## Integrate, about ten minutes
 
-Filter STUDIO to the calibrated frames you just produced, select
-them all, and click **Integrate**. Sigma-clipped average is the
-recommended method for stacks of ten or more, scale-to-mean
-normalization is a safe default, and per-frame star-size weighting
-helps when the seeing varied across the night. The output is your
+Put the calibrated frames you just produced in the **Lights** tab, and
+click **Integrate**. The sigma-clipped mean is the recommended method for
+stacks of ten or more. If the seeing varied across the night, press
+**Grade frames** first and leave out the weak subs. The output is your
 **master light**:
 
 ```
-integrated/{Target}/{Filter}/master_{Target}_{Filter}_{N}x{Exp}s.fits
+integrated/{Target}/{Filter}/master_light_{Target}_{Filter}_x{N}_{total}s.fits
 ```
 
 Two detours belong here:
@@ -192,10 +195,10 @@ is **BGE → Denoise → Decon**, and each step writes a sibling FITS,
 so the chain reads like a history of the file:
 
 ```
-master_M31_L_120x180s.fits             ← integration output
-master_M31_L_120x180s_bge.fits         ← after BGE
-master_M31_L_120x180s_bge_denoise.fits ← after Denoise
-master_M31_L_120x180s_bge_denoise_decon_objects.fits
+master_light_M31_L_x120_21600s.fits             ← integration output
+master_light_M31_L_x120_21600s_bge.fits         ← after BGE
+master_light_M31_L_x120_21600s_bge_denoise.fits ← after Denoise
+master_light_M31_L_x120_21600s_bge_denoise_decon_objects.fits
 ```
 
 Run **BGE** on the master (the smoothing default suits most light
@@ -252,7 +255,7 @@ focus quality):
 | AUTORUN (120 × 180 s) | 6 hours | 120 lights on disk |
 | Build masters (frames already on disk) | 1 min | bias, dark, flat masters |
 | Calibrate 120 lights | 3 min | 120 `cal_*.fits` |
-| Integrate | 4 min | `master_M31_L_120x180s.fits` |
+| Integrate | 4 min | `master_light_M31_L_x120_21600s.fits` |
 | GraXpert BGE in browser | 30 s | `_bge.fits` |
 | GraXpert Denoise (FP32, desktop) | 90 s | `_bge_denoise.fits` |
 | GraXpert Decon Objects | 2 min | `_bge_denoise_decon_objects.fits` |
