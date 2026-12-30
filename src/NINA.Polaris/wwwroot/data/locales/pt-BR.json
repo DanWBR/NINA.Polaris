@@ -5875,5 +5875,7 @@
   "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Aprende o erro periódico da engrenagem de RA e o corrige antes que apareça. Precisa de dois períodos do sem-fim para aprender e, até lá, guia como o Hysteresis. A Agressividade RA define quanto do erro medido é corrigido; o PHD2 usa 60%.",
   "Predicting, worm period {s} s": "Prevendo, período do sem-fim de {s} s",
   "Learning the gear: {p}%, worm period {s} s": "Aprendendo a engrenagem: {p}%, período do sem-fim de {s} s",
-  "Predictive PEC settings failed": "Falha ao salvar os ajustes do PEC preditivo"
+  "Predictive PEC settings failed": "Falha ao salvar os ajustes do PEC preditivo",
+  "1 filter saved to the rig": "1 filtro salvo no rig",
+  "{n} filters saved to the rig": "{n} filtros salvos no rig"
 }

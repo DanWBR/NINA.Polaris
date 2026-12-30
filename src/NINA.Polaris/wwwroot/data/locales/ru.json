@@ -6176,5 +6176,7 @@
   "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Изучает периодическую ошибку привода RA и исправляет её до появления. Для обучения нужны два периода червяка, а до этого гидирование идёт как с Hysteresis. Агрессивность по RA задаёт, какая часть измеренной ошибки исправляется; PHD2 использует 60%.",
   "Predicting, worm period {s} s": "Предсказание работает, период червяка {s} с",
   "Learning the gear: {p}%, worm period {s} s": "Изучение привода: {p}%, период червяка {s} с",
-  "Predictive PEC settings failed": "Не удалось сохранить настройки предиктивного PEC"
+  "Predictive PEC settings failed": "Не удалось сохранить настройки предиктивного PEC",
+  "1 filter saved to the rig": "1 фильтр сохранён в сетапе",
+  "{n} filters saved to the rig": "Сохранено фильтров в сетапе: {n}"
 }

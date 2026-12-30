@@ -31007,9 +31007,10 @@ function ninaApp() {
                     filters: this.focusSweep.applyFilters,
                     reference: this.focusSweep.reference || null
                 };
-                const r = await this.apiPost('/api/focus-sweep/apply', body);
+                const r = await this.apiPostJson('/api/focus-sweep/apply', body);
                 const n = (r?.applied || []).length;
-                this.toast(n + ' filter' + (n === 1 ? '' : 's') + ' saved to the rig', 'ok');
+                this.toast(n === 1 ? this.$t('1 filter saved to the rig')
+                                   : this.$t('{n} filters saved to the rig', { n }), 'ok');
                 await this.focusSweepOnTabEnter();
                 await this.loadRigs();
             } catch (e) {
@@ -49089,8 +49090,12 @@ function ninaApp() {
         },
         async horizonSave() {
             try {
-                const r = await this.apiPut('/api/sky/horizon', { points: this.horizonPoints });
-                if (r?.points) this.horizonPoints = r.points.map(p => ({ azimuth: +p.azimuth, altitude: +p.altitude }));
+                const sent = JSON.stringify(this.horizonPoints);
+                const r = await this.apiPutJson('/api/sky/horizon', { points: this.horizonPoints });
+                // The server sorts and merges the points. If one was moved while
+                // the answer was on its way, that newer edit stays.
+                const untouched = this.horizonDragIdx < 0 && JSON.stringify(this.horizonPoints) === sent;
+                if (untouched && Array.isArray(r?.points)) this.horizonPoints = r.points.map(p => ({ azimuth: +p.azimuth, altitude: +p.altitude }));
                 this.horizonSavedFlash = true;
                 setTimeout(() => { this.horizonSavedFlash = false; }, 1500);
                 this.horizonRedraw();
