@@ -391,6 +391,38 @@ public class BatchStackingService {
             // the reference's WCS is correct for the integrated master.
             WcsInfo? refWcs = null;
 
+            // Lights with different exposures go on the scale and the background
+            // of the reference, and count by their noise. Otherwise the outlier
+            // clipping takes the stars of the longer ones for outliers. A set with
+            // one exposure is integrated as it is.
+            bool mixed = frames.Any(f => LiveStackFrameNorm.ExposureScale(frames[refIdx].Exposure, f.Exposure) != 1);
+            LiveStackFrameNorm.Stats? refStats = null;
+            double refNoise = 0;
+            int sameColour = nPlanes == 3 ? 2 : 1;
+            if (mixed) {
+                BaseImageData refImage;
+                using (var fs = File.OpenRead(frames[refIdx].Path)) refImage = FITSReader.Read(fs);
+                refStats = LiveStackFrameNorm.ForPlanes(PlanesOf(refImage.Data), W, H, nPlanes == 3 ? 1 : 0);
+                refNoise = LiveStackFrameNorm.LocalNoise(refImage.Data, W, H, sameColour);
+                _logger.LogInformation("Integration job {Job}: the lights have different exposures, so they are scaled to {Exp:0.##} s",
+                    jobId, frames[refIdx].Exposure);
+            }
+            var weights = new List<double>(frames.Count);
+            // The weight comes from the light as it is on disk, because aligning it
+            // smooths the noise.
+            double MatchExposure(ushort[][] planes, ushort[] light, double seconds) {
+                if (refStats == null) return 1;
+                var st = LiveStackFrameNorm.ForPlanes(planes, W, H, nPlanes == 3 ? 1 : 0);
+                double scale = LiveStackFrameNorm.ExposureScale(frames[refIdx].Exposure, seconds);
+                double saturated = scale < 1 ? LiveStackFrameNorm.SaturationLevel(bitDepth) : 0;
+                for (int p = 0; p < planes.Length; p++) {
+                    var plane = planes[p];
+                    double offset = st.Background[p] * scale - refStats.Background[p];
+                    Parallel.For(0, H, y => LiveStackFrameNorm.ScaleRow(plane.AsSpan(y * W, W), scale, offset, saturated));
+                }
+                return LiveStackFrameNorm.Weight(refNoise, LiveStackFrameNorm.LocalNoise(light, W, H, sameColour) * scale, 0, 0, scale);
+            }
+
             // (PlanesOf is declared once above so both the drizzle branch and
             // this default path share it.)
 
@@ -417,6 +449,7 @@ public class BatchStackingService {
                     // Reference goes in untouched (debayered, not resampled).
                     refWcs = img.Properties.Wcs;
                     Spill(spilledPaths.Count, PlanesOf(img.Data));
+                    weights.Add(1);
                     keptNames.Add(frames[i].Name);
                     totalExposure += frames[i].Exposure;
                 } else {
@@ -453,6 +486,7 @@ public class BatchStackingService {
                         var resampled = new ushort[srcPlanes.Length][];
                         for (int p = 0; p < srcPlanes.Length; p++)
                             resampled[p] = ImageResampler.ApplyTransform(srcPlanes[p], W, H, transform);
+                        weights.Add(MatchExposure(resampled, img.Data, frames[i].Exposure));
                         Spill(spilledPaths.Count, resampled);
                         keptNames.Add(frames[i].Name);
                         totalExposure += frames[i].Exposure;
@@ -499,7 +533,8 @@ public class BatchStackingService {
                             ReadRawStrip(fsArr[k], tileStart, rows, W, stripBytes, strips[k]);
 
                         int baseOff = tileStart * W;
-                        Parallel.For(0, rows, () => new ushort[N], (ly, _, scratch) => {
+                        Parallel.For(0, rows, () => (Values: new ushort[N], Weights: new double[N]), (ly, _, local) => {
+                            var (scratch, weigh) = local;
                             int localOff = ly * W;
                             int outRowOff = planeOff + baseOff + localOff;
                             for (int x = 0; x < W; x++) {
@@ -510,13 +545,15 @@ public class BatchStackingService {
                                 // shift, and averaging them in drags the edges.
                                 for (int k = 0; k < N; k++) {
                                     var v = strips[k][sidx];
-                                    if (v > 0) scratch[valid++] = v;
+                                    if (v > 0) { weigh[valid] = weights[k]; scratch[valid++] = v; }
                                 }
                                 if (valid == 0) {
                                     output[outRowOff + x] = 0;
                                 } else {
                                     var slice = ((ReadOnlySpan<ushort>)scratch)[..valid];
-                                    output[outRowOff + x] = method switch {
+                                    output[outRowOff + x] = mixed && method != IntegrationMethod.Median
+                                        ? IntegrationMath.WeightedMean(slice, weigh.AsSpan(0, valid), method == IntegrationMethod.SigmaClippedMean)
+                                        : method switch {
                                         IntegrationMethod.Mean   => IntegrationMath.Mean(slice),
                                         IntegrationMethod.Median => IntegrationMath.Median(slice),
                                         IntegrationMethod.SigmaClippedMean
@@ -531,7 +568,7 @@ public class BatchStackingService {
                                 lastReportedPct = pct;
                                 _jobs[jobId] = _jobs[jobId] with { IntegrationPercent = pct };
                             }
-                            return scratch;
+                            return local;
                         }, _ => { });
                     }
                 } finally {

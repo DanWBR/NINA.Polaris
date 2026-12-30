@@ -118,4 +118,29 @@ public static class IntegrationMath {
         final /= live.Count;
         return (ushort)Math.Clamp(Math.Round(final), 0, 65535);
     }
+
+    /// <summary>
+    /// Weighted mean of what sigma clipping leaves, for frames that don't count
+    /// the same (different exposures). The spread that clips counts every frame
+    /// alike. With <paramref name="clip"/> false it is the weighted mean of all.
+    /// </summary>
+    public static ushort WeightedMean(ReadOnlySpan<ushort> values, ReadOnlySpan<double> weights, bool clip,
+                                      double sigma = 3.0, int iterations = 2) {
+        if (values.Length == 0) return 0;
+        double lo = double.MinValue, hi = double.MaxValue;
+        for (int iter = 0; clip && iter < iterations; iter++) {
+            int n = 0; double sum = 0, squares = 0;
+            foreach (var v in values) if (v >= lo && v <= hi) { n++; sum += v; }
+            if (n <= 2) break;
+            double mean = sum / n;
+            foreach (var v in values) if (v >= lo && v <= hi) squares += (v - mean) * (v - mean);
+            double sd = Math.Sqrt(squares / n);
+            if (sd < 1e-9) break;
+            (lo, hi) = (Math.Max(lo, mean - sigma * sd), Math.Min(hi, mean + sigma * sd));
+        }
+        double total = 0, weight = 0;
+        for (int i = 0; i < values.Length; i++)
+            if (values[i] >= lo && values[i] <= hi) { total += weights[i] * values[i]; weight += weights[i]; }
+        return weight > 0 ? (ushort)Math.Clamp(Math.Round(total / weight), 0, 65535) : Mean(values);
+    }
 }

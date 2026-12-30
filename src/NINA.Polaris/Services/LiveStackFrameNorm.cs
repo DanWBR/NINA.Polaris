@@ -37,6 +37,12 @@ namespace NINA.Polaris.Services;
 /// brightness of its brightest stars, so cloud that brightens the sky or dims
 /// the stars costs the frame its share instead of the stack its quality.</para>
 ///
+/// <para>A frame with another exposure is also scaled to the reference's: a
+/// 180 s sub collects three times the light of a 60 s one, so next to it every
+/// star is an outlier. Without the scale, outlier rejection dropped about 40% of
+/// the pixels of the long subs in a stack that had started with short ones
+/// (2026-12-29, 17 x 60 s and 13 x 180 s).</para>
+///
 /// Pure functions over the frame buffers; the stacker owns the state.
 /// </summary>
 public static class LiveStackFrameNorm {
@@ -128,16 +134,65 @@ public static class LiveStackFrameNorm {
         return top[top.Length / 2];
     }
 
+    /// <summary>What to multiply a frame by to put it on the scale of the
+    /// reference's exposure. 1 when either is unknown or they are the
+    /// same.</summary>
+    public static double ExposureScale(double refSeconds, double seconds) {
+        if (!(refSeconds > 0) || !(seconds > 0)) return 1;
+        double s = refSeconds / seconds;
+        return Math.Abs(s - 1) < 0.01 ? 1 : s;
+    }
+
+    /// <summary>From this value on a pixel of a long sub may be saturated, and
+    /// scaled down it would dim the star that a short sub measured well.</summary>
+    public static double SaturationLevel(int bitDepth)
+        => 0.9 * ((1 << Math.Clamp(bitDepth <= 0 ? 16 : bitDepth, 8, 16)) - 1);
+
+    /// <summary>
+    /// Noise from the differences of nearby pixels, <paramref name="step"/> rows
+    /// apart: 2 in a mosaic, so both are of the same colour, else 1. The spread
+    /// of the whole frame also has the vignetting in it, which grows with the sky
+    /// and hid most of what a longer exposure gains: 180 s subs without flats got
+    /// a weight of 1.7 against 60 s ones, where their noise says 3.
+    /// </summary>
+    public static double LocalNoise(ushort[] data, int width, int height, int step) {
+        var buf = Rent(width, height, 1);
+        try {
+            int n = 0;
+            for (int y = 0; y + step < height; y += Stride)
+                for (int x = 0; x < width; x += Stride) {
+                    ushort a = data[y * width + x], b = data[(y + step) * width + x];
+                    if (a != 0 && b != 0 && n < buf.Length) buf[n++] = Math.Abs(a - b);
+                }
+            return MedianInPlace(buf, n) * 1.4826 / Math.Sqrt(2);
+        } finally { System.Buffers.ArrayPool<float>.Shared.Return(buf); }
+    }
+
+    /// <summary>Pixel times <paramref name="scale"/> less <paramref name="offset"/>.
+    /// Pixels with no data stay 0, and the ones from <paramref name="saturated"/>
+    /// on become 0 (0 or less: keep them).</summary>
+    public static void ScaleRow(Span<ushort> row, double scale, double offset, double saturated = 0) {
+        for (int i = 0; i < row.Length; i++) {
+            ushort v = row[i];
+            if (v == 0) continue;
+            row[i] = saturated > 0 && v >= saturated ? (ushort)0
+                : (ushort)Math.Clamp(Math.Round(v * scale - offset), 1, 65535);
+        }
+    }
+
     /// <summary>The frame's weight against the reference. 1 when nothing can
-    /// be measured.</summary>
-    public static double Weight(double refNoise, double noise, double refSignal, double signal) {
+    /// be measured. The noise is on the reference's scale, the signals are of
+    /// two frames with the same exposure. <paramref name="scale"/> is what put
+    /// the noise there, and it widens the limits: a sub ten times longer may
+    /// count ten times more.</summary>
+    public static double Weight(double refNoise, double noise, double refSignal, double signal, double scale = 1) {
         double w = 1;
         if (refNoise > 0 && noise > 0) w *= (refNoise / noise) * (refNoise / noise);
         if (refSignal > 0 && signal > 0) {
             double t = Math.Clamp(signal / refSignal, 0.2, 1.5);
             w *= t * t;
         }
-        return double.IsFinite(w) ? Math.Clamp(w, MinWeight, MaxWeight) : 1;
+        return double.IsFinite(w) ? Math.Clamp(w, MinWeight * Math.Min(1, 1 / scale), MaxWeight * Math.Max(1, 1 / scale)) : 1;
     }
 
     /// <summary><see cref="Subtract"/> for one row, on the calling thread.</summary>

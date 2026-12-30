@@ -105,7 +105,14 @@ LIVE tab, both on by default, keep that out of the stack:
   frames came out between about 0.2 and 0.5 and the clear ones between
   1.2 and 1.6.
 
-Both take effect on the next **Reset**, like the other stacking
+**You can change the exposure during a stack.** Polaris scales each frame
+to the exposure of the first one, matches its background (even with
+**Match background** off), and lets it count by how much noise it has, so
+longer subs count more. Where a long sub is saturated, as in the core of a
+bright star, the stack keeps the value of the shorter ones. A change of
+gain isn't compensated: use **Reset** after one.
+
+The two settings take effect on the next **Reset**, like the other stacking
 options. Weighting adds one buffer of 4 bytes per pixel, which the
 automatic choice of stacking resolution accounts for.
 

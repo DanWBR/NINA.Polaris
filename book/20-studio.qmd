@@ -230,6 +230,13 @@ Output:
 with `NCOMBINE`, `EXPTOTAL`, `INTMETH`, and `REJECT` headers
 recording the recipe.
 
+You can integrate lights of different exposures together, for example 60 s
+and 180 s ones. Polaris scales all of them to the exposure of the
+reference light, matches their backgrounds, and lets each one count by how
+much noise it has. The median doesn't use the weights. Drizzle combines the lights without
+scaling them. When all lights have the same exposure, they are combined as
+they are.
+
 ### Drizzle
 
 After you pick the integration method, Integrate asks for a

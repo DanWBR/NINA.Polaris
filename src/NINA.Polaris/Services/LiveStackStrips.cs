@@ -49,6 +49,11 @@ internal sealed class LiveStackStrips {
     /// <summary>Per-pixel outlier rejection, or null to accept every sample.</summary>
     internal readonly record struct Rejection(int MinFrames, double Kappa);
 
+    /// <summary>A frame with another exposure than the reference: what to
+    /// multiply it by, and from which value on a pixel is left out as saturated
+    /// (0 to keep them all).</summary>
+    internal readonly record struct ExposureChange(double Scale, double Saturated);
+
     private const int MinStripRows = 64, MaxStripRows = 256;
     // All the workers' debayered rows together stay near this. A rotated field
     // makes each strip read more rows, and then fewer workers run.
@@ -71,15 +76,18 @@ internal sealed class LiveStackStrips {
     /// frame that is already on the reference grid.</param>
     /// <param name="offsets">Background to take off: per channel (3), per CFA
     /// site (4) or for the frame (1). Null for none.</param>
+    /// <param name="exposure">For a frame with another exposure than the
+    /// reference: it is multiplied by this before the offsets come off.</param>
     /// <returns>How many samples rejection dropped.</returns>
     public long Integrate(ushort[] frame, int width, int height, BayerPatternEnum pattern, FrameWarp? warp,
-                          double[]? offsets, float weight, Rejection? rejection, Accumulators acc) {
+                          double[]? offsets, float weight, Rejection? rejection, Accumulators acc,
+                          ExposureChange? exposure = null) {
         bool colour = acc.R != null;
         bool cfa = pattern != BayerPatternEnum.None && pattern != BayerPatternEnum.Auto;
         // A mosaic can't be resampled as one image (neighbours are different
         // colours), so a warped one goes through the three planes as well.
         bool debayer = cfa && (colour || warp != null);
-        if (offsets is { Length: > 1 } && !colour && offsets.All(o => Math.Abs(o) < 0.5)) offsets = null;
+        if (exposure == null && offsets is { Length: > 1 } && !colour && offsets.All(o => Math.Abs(o) < 0.5)) offsets = null;
 
         int extra = 2;
         if (warp != null) {
@@ -98,7 +106,7 @@ internal sealed class LiveStackStrips {
             (strip, _, local) => {
                 int y0 = strip * rows, y1 = Math.Min(height, y0 + rows);
                 local.Rejected += Strip(frame, width, height, y0, y1, pattern, cfa, debayer, warp,
-                                        offsets, weight, rejection, acc, local.Buf);
+                                        offsets, weight, rejection, acc, exposure, local.Buf);
                 return local;
             },
             local => {
@@ -110,7 +118,7 @@ internal sealed class LiveStackStrips {
 
     private static long Strip(ushort[] frame, int width, int height, int y0, int y1,
             BayerPatternEnum pattern, bool cfa, bool debayer, FrameWarp? warp,
-            double[]? offsets, float weight, Rejection? rejection, Accumulators acc, Buffers buf) {
+            double[]? offsets, float weight, Rejection? rejection, Accumulators acc, ExposureChange? exposure, Buffers buf) {
         int first = y0, end = y1;
         if (warp != null) (first, end) = warp.SourceRows(y0, y1, width, height);
         if (end <= first) return 0;   // the frame doesn't reach these rows
@@ -141,7 +149,16 @@ internal sealed class LiveStackStrips {
                 }
             }
             if (colour) {
-                if (offsets != null) {
+                if (exposure is { } change) {
+                    Span<ushort> r = buf.RowR.AsSpan(0, width), g = buf.RowG.AsSpan(0, width), b = buf.RowB.AsSpan(0, width);
+                    // A pixel saturated in one colour is left out in all three.
+                    if (change.Saturated > 0)
+                        for (int x = 0; x < width; x++)
+                            if (r[x] >= change.Saturated || g[x] >= change.Saturated || b[x] >= change.Saturated) r[x] = g[x] = b[x] = 0;
+                    LiveStackFrameNorm.ScaleRow(r, change.Scale, offsets?[0] ?? 0);
+                    LiveStackFrameNorm.ScaleRow(g, change.Scale, offsets?[1] ?? 0);
+                    LiveStackFrameNorm.ScaleRow(b, change.Scale, offsets?[2] ?? 0);
+                } else if (offsets != null) {
                     LiveStackFrameNorm.SubtractRow(buf.RowR.AsSpan(0, width), offsets[0]);
                     LiveStackFrameNorm.SubtractRow(buf.RowG.AsSpan(0, width), offsets[1]);
                     LiveStackFrameNorm.SubtractRow(buf.RowB.AsSpan(0, width), offsets[2]);
@@ -161,7 +178,16 @@ internal sealed class LiveStackStrips {
             } else {
                 Array.Copy(frame, y * width, buf.Row, 0, width);
             }
-            if (offsets is { Length: 1 }) LiveStackFrameNorm.SubtractRow(buf.Row.AsSpan(0, width), offsets[0]);
+            if (exposure is { } ch) {
+                var row = buf.Row.AsSpan(0, width);
+                if (ch.Saturated > 0) LiveStackFrameNorm.ScaleRow(row, 1, 0, ch.Saturated);
+                if (offsets is not { Length: > 1 }) LiveStackFrameNorm.ScaleRow(row, ch.Scale, offsets?[0] ?? 0);
+                else {
+                    double o0 = offsets[(y & 1) * 2], o1 = offsets[(y & 1) * 2 + 1];
+                    for (int x = 0; x < width; x++)
+                        if (row[x] != 0) row[x] = (ushort)Math.Clamp(Math.Round(row[x] * ch.Scale - ((x & 1) == 0 ? o0 : o1)), 1, 65535);
+                }
+            } else if (offsets is { Length: 1 }) LiveStackFrameNorm.SubtractRow(buf.Row.AsSpan(0, width), offsets[0]);
             else if (offsets != null) LiveStackFrameNorm.SubtractMosaicRow(buf.Row.AsSpan(0, width), y, offsets);
             rejected += AddMonoRow(buf.Row, y * width, width, weight, rejection, acc);
         }
