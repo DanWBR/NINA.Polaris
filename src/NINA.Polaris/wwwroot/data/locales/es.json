@@ -5864,5 +5864,8 @@
   "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Aprende el error periódico del engranaje de RA y lo corrige antes de que aparezca. Necesita dos períodos del sinfín para aprender y, hasta entonces, guía como Hysteresis. La Agresividad RA define cuánto del error medido se corrige; PHD2 usa el 60%.",
   "Predicting, worm period {s} s": "Prediciendo, período del sinfín de {s} s",
   "Learning the gear: {p}%, worm period {s} s": "Aprendiendo el engranaje: {p}%, período del sinfín de {s} s",
-  "Predictive PEC settings failed": "Error al guardar los ajustes del PEC predictivo"
+  "Predictive PEC settings failed": "Error al guardar los ajustes del PEC predictivo",
+  "After the V-curve, sample a few positions close to its vertex with a small step and refit on those alone. The bottom of the curve is almost flat, so this is where focus precision is won. Costs a few extra frames.": "Después de la curva en V, mide algunas posiciones cerca de su vértice con un paso pequeño y repite el ajuste solo con ellas. El fondo de la curva es casi plano, así que aquí es donde se gana precisión de enfoque. Requiere algunas tomas más.",
+  "How many fine points to sample around the vertex (3 to 8).": "Cuántos puntos finos medir alrededor del vértice (de 3 a 8).",
+  "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": "Pasos del enfocador entre los puntos finos. Con 0 se usa una cuarta parte del paso del barrido."
 }

@@ -3717,5 +3717,8 @@
   "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": true,
   "Predicting, worm period {s} s": true,
   "Learning the gear: {p}%, worm period {s} s": true,
-  "Predictive PEC settings failed": true
+  "Predictive PEC settings failed": true,
+  "After the V-curve, sample a few positions close to its vertex with a small step and refit on those alone. The bottom of the curve is almost flat, so this is where focus precision is won. Costs a few extra frames.": true,
+  "How many fine points to sample around the vertex (3 to 8).": true,
+  "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": true
 }
