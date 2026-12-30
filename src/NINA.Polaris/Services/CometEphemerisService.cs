@@ -19,20 +19,24 @@ using CosineKitty;
 namespace NINA.Polaris.Services;
 
 /// <summary>
-/// Computes apparent RA/Dec and estimated magnitude for a small curated
-/// list of periodic comets via Keplerian propagation of their osculating
-/// orbital elements. Source elements are JPL Small-Body Database values
-/// snapshotted into wwwroot/data/comets.json, accurate to a few arcmin
-/// over a few months around perihelion, plenty for "is this comet worth
-/// looking at tonight" planning.
+/// Computes the astrometric J2000 RA/Dec (what a star catalogue and a plate
+/// solve use), the motion and the estimated magnitude of comets via Keplerian
+/// propagation of their osculating orbital elements. The elements come from the
+/// JPL Small-Body Database (see <see cref="CometElementsUpdater"/>), or from the
+/// snapshot in wwwroot/data/comets.json on a host that never had internet, and
+/// are brought to today with the pull of the planets (see
+/// <see cref="CometOrbit.BringTo"/>).
 ///
-/// Limitations (acceptable for the planning use case):
-///   - Two-body Keplerian only; ignores Jupiter perturbations
-///   - Comet magnitude is estimated via the standard cometary law
-///     m = H + 5·log10(Δ) + n·2.5·log10(r), n varies wildly between
-///     apparitions, so estimates can be off by ±2 magnitudes
-///   - Hyperbolic / parabolic orbits (e ≥ 1) intentionally not handled;
-///     all the comets in our curated file are periodic
+/// Checked against JPL Horizons for 2026-12-31 (CometEphemerisServiceTests):
+/// within 1 arcsecond with elements of the same year or the year before, 4" with
+/// elements of 2018 and 2022, 14" with elements of 2015. The motion over 8 hours
+/// agrees within 0.1".
+///
+/// Limitations:
+///   - The push of the comet's own gas isn't modelled, so the error grows with
+///     the age of the elements
+///   - The magnitude is m = M1 + 5·log10(Δ) + K1·log10(r); K1 varies wildly
+///     between apparitions, so estimates can be off by ±2 magnitudes
 ///
 /// Heliocentric → geocentric conversion uses AstronomyEngine to get
 /// Earth's accurate heliocentric position.
@@ -44,14 +48,14 @@ public class CometEphemerisService {
     // planning use case, full precession costs more code than it saves
     // for a 1-arcmin-target ephemeris.
     private const double ObliquityDeg = 23.4392911;
-    // Gauss's constant (rad/day); μ_sun in heliocentric AU/day units is k².
-    private const double GaussK = 0.01720209895;
 
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<CometEphemerisService> _logger;
     private readonly string _overridePath;
     private readonly object _gate = new();
     private List<CometElements> _comets = new();
+    // As downloaded or bundled; _comets is these brought to today.
+    private List<CometElements> _published = new();
 
     /// <summary>Where the working set came from: "bundled" or "jpl".</summary>
     public string Source { get; private set; } = "bundled";
@@ -71,6 +75,25 @@ public class CometEphemerisService {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "NINA.Polaris", "comets.json"))!;
         LoadComets();
+        _ = Task.Run(() => BringToDate(DateTime.UtcNow));
+    }
+
+    /// <summary>Bring the orbits to <paramref name="utc"/>. It takes seconds, so it
+    /// runs in the background, and once a day is enough.</summary>
+    internal void BringToDate(DateTime utc) {
+        List<CometElements> published;
+        lock (_gate) published = _published;
+        try {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var now = CometOrbit.BringTo(published, new AstroTime(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).tt + 2451545.0);
+            lock (_gate) {
+                if (!ReferenceEquals(published, _published)) return;   // a newer set came in
+                _comets = now;
+            }
+            _logger.LogInformation("Brought {Count} comet orbits to {Utc:u} in {Ms} ms", now.Count, utc, watch.ElapsedMilliseconds);
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "Could not bring the comet orbits to date; using them as published");
+        }
     }
 
     public IReadOnlyList<CometElements> AllComets { get { lock (_gate) return _comets; } }
@@ -97,10 +120,11 @@ public class CometEphemerisService {
         File.SetLastWriteTimeUtc(_overridePath, fetchedUtc);
 
         lock (_gate) {
-            _comets = file.Comets;
+            _comets = _published = file.Comets;
             Source = source;
             FetchedAtUtc = fetchedUtc;
         }
+        _ = Task.Run(() => BringToDate(DateTime.UtcNow));
         _logger.LogInformation("Installed {Count} comet elements from {Source}", fresh.Count, source);
     }
 
@@ -123,7 +147,7 @@ public class CometEphemerisService {
             var list = doc?.Comets;
             if (list == null || list.Count == 0) return false;
             lock (_gate) {
-                _comets = list;
+                _comets = _published = list;
                 Source = source;
                 FetchedAtUtc = fetchedUtc;
             }
@@ -138,86 +162,66 @@ public class CometEphemerisService {
         }
     }
 
+    /// <summary>True anomaly (radians) and distance to the Sun, for any
+    /// eccentricity. See <see cref="CometOrbit.Solve"/>.</summary>
+    internal static (double nu, double r) SolveOrbit(double q, double e, double daysFromPerihelion)
+        => CometOrbit.Solve(q, e, daysFromPerihelion);
+
+    // Light travels this many AU in a day.
+    private const double AuPerDay = 173.144632674;
+
     /// <summary>
-    /// True anomaly and heliocentric distance at <paramref name="daysFromPerihelion"/>,
-    /// picking the branch the eccentricity calls for.
-    ///
-    /// All three cases are Meeus, "Astronomical Algorithms" 2nd ed., ch. 30
-    /// (elliptic), ch. 35 (parabolic, Barker's equation) and ch. 35's
-    /// near-parabolic discussion (hyperbolic).
-    ///
-    /// Handling all three is not completeness for its own sake. The elliptic
-    /// branch alone computes a = q / (1 - e), which is infinite at e = 1 and
-    /// negative beyond it, so every long-period comet came out as NaN. In a
-    /// live JPL set of comets within ±550 days of perihelion, 67 of 118 have
-    /// e >= 0.98, the bright, newly discovered ones people actually want to
-    /// photograph are exactly the ones the elliptic-only code could not do.
+    /// Astrometric J2000 position + estimated magnitude for the given comet at
+    /// the given UTC instant, from <paramref name="site"/> or, without one, from
+    /// the centre of the Earth. The site matters when a comet is close: at 0.5 AU
+    /// it shifts it by up to 18", and that shift changes through the night.
     /// </summary>
-    internal static (double nu, double r) SolveOrbit(double q, double e, double daysFromPerihelion) {
-        const double NearParabolic = 1e-3;   // |e-1| below this: use Barker
+    public CometPosition Compute(CometElements c, DateTime utc, CometSite? site = null) {
+        var time = new AstroTime(DateTime.SpecifyKind(utc, DateTimeKind.Utc));
+        // Days of dynamical time from perihelion, the scale of the elements.
+        double sincePerihelion = time.tt + 2451545.0 - ToJulianDate(ParsePerihelion(c.Tperi));
 
-        if (Math.Abs(e - 1.0) < NearParabolic) {
-            // Barker's equation: an exact closed form, no iteration.
-            var A = 1.5 * GaussK * daysFromPerihelion / Math.Sqrt(2.0 * q * q * q);
-            var B = Math.Cbrt(A + Math.Sqrt(A * A + 1.0));
-            var tanHalfNu = B - 1.0 / B;
-            var nuP = 2.0 * Math.Atan(tanHalfNu);
-            var rP = q * (1.0 + tanHalfNu * tanHalfNu);
-            return (nuP, rP);
+        // Where the observer is, heliocentric J2000 ecliptic.
+        var earth = Astronomy.HelioVector(Body.Earth, time);
+        double ox = earth.x, oy = earth.y, oz = earth.z;
+        if (site is { } s) {
+            var o = Astronomy.ObserverVector(time, new Observer(s.LatitudeDeg, s.LongitudeDeg, s.ElevationM), EquatorEpoch.J2000);
+            ox += o.x; oy += o.y; oz += o.z;
+        }
+        var (xeE, yeE, zeE) = EquatorialToEcliptic(ox, oy, oz);
+
+        // What is seen now left the comet some minutes ago, 8.3 per AU: solve for
+        // the position it had then.
+        double xEcl = 0, yEcl = 0, zEcl = 0, r = 0, delta = 0;
+        for (var i = 0; i < 4; i++) {
+            (xEcl, yEcl, zEcl, r) = Heliocentric(c, sincePerihelion - delta / AuPerDay);
+            double dx = xEcl - xeE, dy = yEcl - yeE, dz = zEcl - zeE;
+            delta = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         }
 
-        if (e > 1.0) {
-            // Hyperbolic: a = q/(e-1) > 0, M = e·sinh(H) - H.
-            var aH = q / (e - 1.0);
-            var nH = GaussK * Math.Sqrt(1.0 / (aH * aH * aH));
-            var MH = nH * daysFromPerihelion;
-            // Seed from the asymptotic form; Newton then converges in a few
-            // steps even far from perihelion.
-            var H = Math.Asinh(MH / e);
-            for (var i = 0; i < 60; i++) {
-                var f = e * Math.Sinh(H) - H - MH;
-                var fp = e * Math.Cosh(H) - 1.0;
-                var dH = f / fp;
-                H -= dH;
-                if (Math.Abs(dH) < 1e-12) break;
-            }
-            var nuH = 2.0 * Math.Atan2(Math.Sqrt(e + 1.0) * Math.Tanh(H / 2.0),
-                                       Math.Sqrt(e - 1.0));
-            var rH = aH * (e * Math.Cosh(H) - 1.0);
-            return (nuH, rH);
-        }
+        var (xEq, yEq, zEq) = EclipticToEquatorial(xEcl - xeE, yEcl - yeE, zEcl - zeE);
+        var ra = Math.Atan2(yEq, xEq) * RadToDeg / 15.0;       // hours
+        if (ra < 0) ra += 24;
+        var dec = Math.Asin(Math.Clamp(zEq / Math.Sqrt(xEq * xEq + yEq * yEq + zEq * zEq), -1, 1)) * RadToDeg;
 
-        // Elliptic.
-        var a = q / (1.0 - e);
-        var n = GaussK * Math.Sqrt(1.0 / (a * a * a));
-        var M = n * daysFromPerihelion;
-        var E = M;
-        for (var i = 0; i < 60; i++) {
-            var f = E - e * Math.Sin(E) - M;
-            var fp = 1.0 - e * Math.Cos(E);
-            var dE = f / fp;
-            E -= dE;
-            if (Math.Abs(dE) < 1e-12) break;
-        }
-        var nuE = 2.0 * Math.Atan2(Math.Sqrt(1.0 + e) * Math.Sin(E / 2.0),
-                                   Math.Sqrt(1.0 - e) * Math.Cos(E / 2.0));
-        var rE = a * (1.0 - e * Math.Cos(E));
-        return (nuE, rE);
+        return new CometPosition(
+            RaHours:         ra,
+            DecDeg:          dec,
+            HelioDistanceAu: r,
+            GeoDistanceAu:   delta,
+            EstimatedMagnitude: c.H + 5 * Math.Log10(delta) + c.N * Math.Log10(r));
     }
 
-    /// <summary>
-    /// Apparent geocentric equatorial position + estimated magnitude for
-    /// the given comet at the given UTC instant.
-    /// </summary>
-    public CometPosition Compute(CometElements c, DateTime utc) {
-        // 1) Resolve perihelion epoch to Julian Date (TT ≈ UTC for our
-        //    precision needs, ~70 s offset is negligible at this level).
-        var tperi = DateTime.SpecifyKind(DateTime.Parse(c.Tperi), DateTimeKind.Utc);
-        var jdNow   = ToJulianDate(utc);
-        var jdPeri  = ToJulianDate(tperi);
+    /// <summary>The perihelion of the elements, dynamical time. Files written
+    /// before 2026-12-30 have the day only.</summary>
+    internal static DateTime ParsePerihelion(string text)
+        => DateTime.SpecifyKind(DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture), DateTimeKind.Utc);
 
+    /// <summary>Heliocentric J2000 ecliptic position in AU, and the distance to
+    /// the Sun.</summary>
+    private static (double X, double Y, double Z, double R) Heliocentric(CometElements c, double daysFromPerihelion) {
         // 2-4) True anomaly + heliocentric distance, by orbit class.
-        var (nu, r) = SolveOrbit(c.Q, c.E, jdNow - jdPeri);
+        var (nu, r) = SolveOrbit(c.Q, c.E, daysFromPerihelion);
 
         // 5) Position in the orbital plane (perifocal frame).
         var xPeri = r * Math.Cos(nu);
@@ -235,42 +239,96 @@ public class CometEphemerisService {
         var yEcl = (sinO * cosW + cosO * sinW * cosI) * xPeri + (-sinO * sinW + cosO * cosW * cosI) * yPeri;
         var zEcl = (sinW * sinI)                       * xPeri + ( cosW * sinI)                      * yPeri;
 
-        // 7) Subtract Earth's heliocentric ecliptic position to get the
-        //    geocentric vector. AstronomyEngine gives equatorial J2000 by
-        //    default; rotate it to ecliptic by the obliquity tilt.
-        var earth = Astronomy.HelioVector(Body.Earth, new AstroTime(utc));
-        var (xeE, yeE, zeE) = EquatorialToEcliptic(earth.x, earth.y, earth.z);
+        return (xEcl, yEcl, zEcl, r);
+    }
 
-        var xGeo = xEcl - xeE;
-        var yGeo = yEcl - yeE;
-        var zGeo = zEcl - zeE;
+    /// <summary>How fast the comet moves on the sky, in arcseconds per minute,
+    /// and towards where (degrees from north through east).</summary>
+    public (double ArcsecPerMinute, double PositionAngleDeg) Motion(CometElements c, DateTime utc, CometSite? site = null) {
+        const double minutes = 10;
+        var a = Compute(c, utc.AddMinutes(-minutes / 2), site);
+        var b = Compute(c, utc.AddMinutes(minutes / 2), site);
+        double dRa = (b.RaHours - a.RaHours) * 15;
+        if (dRa > 180) dRa -= 360; else if (dRa < -180) dRa += 360;
+        double east = dRa * 3600 * Math.Cos((a.DecDeg + b.DecDeg) / 2 * DegToRad);
+        double north = (b.DecDeg - a.DecDeg) * 3600;
+        double pa = Math.Atan2(east, north) * RadToDeg;
+        return (Math.Sqrt(east * east + north * north) / minutes, pa < 0 ? pa + 360 : pa);
+    }
 
-        // 8) Ecliptic → equatorial.
-        var (xEq, yEq, zEq) = EclipticToEquatorial(xGeo, yGeo, zGeo);
+    /// <summary>
+    /// Comets that <paramref name="query"/> names, best match first: a whole
+    /// designation ("C/2026 X2", "2026 X2", "161P"), then a name or the start of
+    /// one, from 3 letters ("Lemmon", "Hartley").
+    /// </summary>
+    public IReadOnlyList<CometElements> Find(string? query, int limit = 10) {
+        var q = Key(query);
+        if (q.Length < 2) return [];
+        var found = new List<(int Rank, CometElements Comet)>();
+        foreach (var c in AllComets) {
+            var (designations, names) = Parts(c.Name);
+            if (q == Key(c.Name) || designations.Contains(q)) found.Add((0, c));
+            else if (q.Length >= 3 && !q.Any(char.IsDigit)) {
+                if (names.Contains(q)) found.Add((1, c));
+                else if (names.Any(n => n.StartsWith(q, StringComparison.Ordinal))) found.Add((2, c));
+            }
+        }
+        return found.OrderBy(f => f.Rank).ThenBy(f => f.Comet.Name, StringComparer.Ordinal)
+                    .Select(f => f.Comet).Take(limit).ToList();
+    }
 
-        // 9) Equatorial Cartesian → RA/Dec.
-        var delta = Math.Sqrt(xEq * xEq + yEq * yEq + zEq * zEq); // AU, geocentric
-        var ra    = Math.Atan2(yEq, xEq) * RadToDeg / 15.0;       // hours
-        if (ra < 0) ra += 24;
-        var dec   = Math.Asin(zEq / delta) * RadToDeg;
+    private static string Key(string? s)
+        => new((s ?? "").Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
 
-        // 10) Magnitude estimate via the cometary photometric law.
-        var mag = c.H + 5 * Math.Log10(delta) + c.N * Math.Log10(r);
+    // "C/2026 X2 (Liao-Gao)" -> C2026X2, 2026X2 and LIAOGAO, LIAO, GAO;
+    // "161P/Hartley-IRAS" -> 161P and HARTLEYIRAS, HARTLEY, IRAS.
+    private static (HashSet<string> Designations, HashSet<string> Names) Parts(string name) {
+        var designations = new HashSet<string>();
+        string discoverer = "";
+        int open = name.IndexOf('(');
+        if (open >= 0) {
+            discoverer = name[(open + 1)..].TrimEnd(')', ' ');
+            var d = name[..open].Trim();
+            designations.Add(Key(d));
+            int slash = d.IndexOf('/');
+            if (slash >= 0) designations.Add(Key(d[(slash + 1)..]));
+        } else if (name.IndexOf('/') is var s and > 0) {
+            designations.Add(Key(name[..s]));
+            discoverer = name[(s + 1)..];
+        }
+        var names = new HashSet<string> { Key(discoverer) };
+        foreach (var part in discoverer.Split(' ', '-')) if (Key(part).Length >= 3) names.Add(Key(part));
+        names.Remove("");
+        return (designations, names);
+    }
 
-        return new CometPosition(
-            RaHours:        ra,
-            DecDeg:         dec,
-            HelioDistanceAu: r,
-            GeoDistanceAu:   delta,
-            EstimatedMagnitude: mag);
+    /// <summary>The working set in the Minor Planet Center's comet format, which
+    /// is what the sky map reads (columns as in CometEls.txt).</summary>
+    public string ToMpcFormat(DateTime utc) {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var text = new System.Text.StringBuilder();
+        foreach (var c in AllComets) {
+            // The map draws a comet where it is, and it is seen where it was when
+            // the light left it. A perihelion later by that time makes up for it.
+            var t = ParsePerihelion(c.Tperi).AddDays(Compute(c, utc).GeoDistanceAu / AuPerDay);
+            // "161P/Hartley-IRAS" has a number, "C/2026 X2 (Liao-Gao)" doesn't.
+            var digits = new string(c.Name.TakeWhile(char.IsDigit).ToArray());
+            char type = c.Name.Length > digits.Length ? c.Name[digits.Length] : 'C';
+            string head = (digits.Length is > 0 and <= 4 ? digits.PadLeft(4, '0') : "    ") + type;
+            text.Append(head.PadRight(14))
+                .Append(string.Format(inv, "{0:0000} {1:00} {2,7:00.0000} {3,9:0.000000} {4,9:0.000000}  {5,8:0.0000}  {6,8:0.0000}  {7,8:0.0000}  {8:yyyyMMdd}  {9,4:0.0} {10,4:0.0}  {11,-56} JPL",
+                    t.Year, t.Month, t.Day + t.TimeOfDay.TotalDays, c.Q, c.E, c.ArgPeriapsis, c.OmegaNode, c.I, utc,
+                    c.H, c.N / 2.5, c.Name))
+                .Append('\n');
+        }
+        return text.ToString();
     }
 
     // ----- Helpers -----
 
     private static double ToJulianDate(DateTime utc) {
         // Standard formula. Works for any modern Gregorian date.
-        var u = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-        return u.ToOADate() + 2415018.5;
+        return (utc - new DateTime(2000, 1, 1, 12, 0, 0, DateTimeKind.Utc)).TotalDays + 2451545.0;
     }
 
     private static (double x, double y, double z) EclipticToEquatorial(double x, double y, double z) {
@@ -289,18 +347,25 @@ public class CometEphemerisService {
 public class CometElements {
     [JsonPropertyName("name")]           public string Name           { get; set; } = "";
     [JsonPropertyName("tperi")]          public string Tperi          { get; set; } = "";
+    /// <summary>Julian Date these elements are for. Null in files written before
+    /// 2026-12-30.</summary>
+    [JsonPropertyName("epoch")]          public double? Epoch         { get; set; }
     [JsonPropertyName("q")]              public double Q              { get; set; }
     [JsonPropertyName("e")]              public double E              { get; set; }
     [JsonPropertyName("i")]              public double I              { get; set; }
     [JsonPropertyName("omega_node")]     public double OmegaNode      { get; set; }
     [JsonPropertyName("arg_periapsis")]  public double ArgPeriapsis   { get; set; }
     [JsonPropertyName("h")]              public double H              { get; set; }
-    [JsonPropertyName("n")]              public double N              { get; set; } = 4.0;
+    /// <summary>K1: magnitudes per factor of ten in distance from the Sun.</summary>
+    [JsonPropertyName("n")]              public double N              { get; set; } = 10.0;
 }
 
 internal class CometsFile {
     [JsonPropertyName("comets")] public List<CometElements> Comets { get; set; } = new();
 }
+
+/// <summary>Where the observer is: degrees north and east, metres.</summary>
+public readonly record struct CometSite(double LatitudeDeg, double LongitudeDeg, double ElevationM);
 
 public record CometPosition(
     double RaHours,

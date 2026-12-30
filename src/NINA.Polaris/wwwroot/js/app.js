@@ -15155,6 +15155,10 @@ function ninaApp() {
         // for a fresh map with nothing selected.
         async _resolveSkyTarget() {
             const fixed = this._skyFixedTarget;
+            if (fixed && this._isCometName(fixed.name)) {
+                const c = await this._cometNow(fixed.name);
+                if (c) return { ra: c.raDeg / 15, dec: c.decDeg };
+            }
             if (fixed && Number.isFinite(fixed.ra) && Number.isFinite(fixed.dec)) {
                 return { ra: fixed.ra, dec: fixed.dec };
             }
@@ -48115,13 +48119,15 @@ function ninaApp() {
                 // Sun, Moon, planets, comets and asteroids move against the
                 // stars: their RA/Dec is read again from the engine while the
                 // card stays open.
-                moving: isPlanet
+                moving: isPlanet || this._isCometName(obj.name)
                     || /^(Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune|Pluto)$/i.test(obj.name || ''),
+                cometMotion: null,   // { n: arcseconds per minute, pa: degrees }
                 altitudeSamples: null,
                 transitText: '',
                 setText: '',
             };
             this._skyInfoStartRefresh();
+            if (this._isCometName(obj.name)) this._skyInfoReadPosition();
 
             // Tear down any previous chart instance, Chart.js leaks
             // the canvas otherwise and the next render throws "Canvas
@@ -48263,11 +48269,31 @@ function ninaApp() {
         async _skyInfoReadPosition() {
             const title = this.skyInfo.title;
             if (!title) return null;
+            if (this._isCometName(title)) {
+                const c = await this._cometNow(title);
+                if (c) {
+                    if (this.skyInfo.title === title) this.skyInfo.cometMotion = c.motion;
+                    return c;
+                }
+            }
             try {
                 const r = await this._skySearch(title);
                 if (r && Number.isFinite(r.raDeg) && Number.isFinite(r.decDeg)) return r;
             } catch (_) { /* engine not ready */ }
             return null;
+        },
+        // "C/2026 X2 (Liao-Gao)", "161P/Hartley-IRAS"
+        _isCometName(name) { return /^(\d+[PDI]|[CPDXI])\//.test(name || ''); },
+        // Where a comet is now, from its orbit on the host. Null when the host
+        // doesn't know it.
+        async _cometNow(name) {
+            try {
+                const c = await this.apiGet('/api/sky/comets/position?name=' + encodeURIComponent(name));
+                return c && Number.isFinite(c.raHours) ? {
+                    raDeg: c.raHours * 15, decDeg: c.decDeg, magnitude: c.magnitude,
+                    motion: { n: c.arcsecPerMinute, pa: c.directionDeg }
+                } : null;
+            } catch (_) { return null; }
         },
         // The target the card's mount and sequence buttons act on: the
         // card's own object, never whatever the map is centred on. A moving

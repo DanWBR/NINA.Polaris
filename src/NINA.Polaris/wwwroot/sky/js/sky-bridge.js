@@ -71,7 +71,7 @@
     //   landscapes/   guereins horizon panorama
     //   skycultures/  IAU western constellations + names
     //   mpcorb.dat    Minor Planet Center asteroid elements
-    //   CometEls.txt  bright-comet orbital elements
+    //   CometEls.txt  comet orbital elements
     //   tle_satellite.jsonl.gz  satellite TLEs (optional)
     //
     // Earlier defaults pointed at https://d3ufh70wg9uzo4.cloudfront.net/skydata/
@@ -2194,6 +2194,14 @@
                         url: SKYDATA_BASE + 'mpcorb.dat',
                         key: 'mpc_asteroids'
                     });
+                    // Comets: the host answers this path with the orbits it has
+                    // from JPL (see COMETS in Program.cs).
+                    if (core.comets) {
+                        core.comets.addDataSource({
+                            url: SKYDATA_BASE + 'CometEls.txt?v=' + Date.now(),
+                            key: 'mpc_comets'
+                        });
+                    }
                     core.planets.addDataSource({
                         url: SKYDATA_BASE + 'surveys/sso/moon',
                         key: 'moon'
