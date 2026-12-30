@@ -5869,5 +5869,7 @@
   "Predictive PEC settings failed": "Error al guardar los ajustes del PEC predictivo",
   "After the V-curve, sample a few positions close to its vertex with a small step and refit on those alone. The bottom of the curve is almost flat, so this is where focus precision is won. Costs a few extra frames.": "Después de la curva en V, mide algunas posiciones cerca de su vértice con un paso pequeño y repite el ajuste solo con ellas. El fondo de la curva es casi plano, así que aquí es donde se gana precisión de enfoque. Requiere algunas tomas más.",
   "How many fine points to sample around the vertex (3 to 8).": "Cuántos puntos finos medir alrededor del vértice (de 3 a 8).",
-  "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": "Pasos del enfocador entre los puntos finos. Con 0 se usa una cuarta parte del paso del barrido."
+  "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": "Pasos del enfocador entre los puntos finos. Con 0 se usa una cuarta parte del paso del barrido.",
+  "1 filter saved to the rig": "1 filtro guardado en el rig",
+  "{n} filters saved to the rig": "{n} filtros guardados en el rig"
 }
