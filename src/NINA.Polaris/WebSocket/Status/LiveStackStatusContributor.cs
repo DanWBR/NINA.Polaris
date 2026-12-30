@@ -76,6 +76,7 @@ public sealed class LiveStackStatusContributor : IStatusContributor {
                 // it read False on every rig because nothing ever set it.
                 colorStacking = liveStack.ColourWanted,
                 colorActive = liveStack.ColorActive,
+                comet = liveStack.Comet?.Status,
                 // Part B: how many meridian flips the stacker
                 // re-oriented and kept stacking through.
                 meridianFlipsHandled = liveStack.MeridianFlipsHandled,

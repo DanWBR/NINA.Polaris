@@ -112,6 +112,8 @@ brighter or dimmer than predicted.
 A target in a sequence keeps the coordinates it had when you added it. For
 a comet, add it shortly before you start.
 
+To keep a comet sharp in a live stack, see @sec-comet-stacking.
+
 ## Offline deep-sky imagery (DSS)
 
 Real deep-sky imagery, the "I can actually see the nebula" background

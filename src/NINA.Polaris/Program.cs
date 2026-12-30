@@ -634,6 +634,7 @@ builder.Services.AddSingleton<CloudForecastService>();
 builder.Services.AddSingleton<CelestialImageService>();
 builder.Services.AddSingleton<CometEphemerisService>();
 builder.Services.AddSingleton<CometElementsUpdater>();
+builder.Services.AddSingleton<CometStackTracker>();
 // Keeps the comet elements current when the host has internet; silent and
 // non-blocking when it does not (the usual case in the field).
 builder.Services.AddHostedService<CometElementsRefreshWorker>();

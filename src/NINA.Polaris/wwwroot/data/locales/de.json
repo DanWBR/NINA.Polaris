@@ -5846,5 +5846,15 @@
   "On screen: {w}×{h}, measuring the network speed": "Auf dem Bildschirm: {w}×{h}, Netzwerkgeschwindigkeit wird gemessen",
   "The picture on screen has this size; the live stack has the size in brackets.": "Das Bild auf dem Bildschirm hat diese Größe; der Live-Stack hat die Größe in Klammern.",
   "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": "Wie scharf das Bild auf dem Bildschirm beim Vergrößern werden kann. Ein höherer Wert braucht mehr Grafikspeicher auf dem Gerät, das Sie benutzen. Für einen Live-Stack in Farbe ist das eine Obergrenze: Polaris misst Ihr Netzwerk und sendet das größte Bild, das rechtzeitig ankommt, bis zu dieser Größe. Gespeicherte Bilder haben immer die volle Qualität.",
-  "{n}″ per minute towards {pa}°": "{n}″ pro Minute, Richtung {pa}°"
+  "Stack on": "Stacken auf",
+  "The stars": "Die Sterne",
+  "{n}″ per minute towards {pa}°": "{n}″ pro Minute, Richtung {pa}°",
+  "This applies from the next stack Reset": "Das gilt ab dem nächsten Reset des Stacks",
+  "The comet was not set": "Der Komet wurde nicht gesetzt",
+  "Magnitude {m}, moving {n}″ per minute": "Magnitude {m}, bewegt sich {n}″ pro Minute",
+  "Waiting for a plate solve to follow {name}": "Warte auf ein Plate Solving, um {name} zu folgen",
+  "Following {name}: it moved {px} px since the first frame": "Folge {name}: {px} px Bewegung seit dem ersten Bild",
+  "The plate solve failed, so this stack is on the stars": "Das Plate Solving ist fehlgeschlagen, daher liegt dieser Stack auf den Sternen",
+  "{name} is not in this field, so this stack is on the stars": "{name} ist nicht in diesem Feld, daher liegt dieser Stack auf den Sternen",
+  "{name} is in this field": "{name} ist in diesem Feld"
 }

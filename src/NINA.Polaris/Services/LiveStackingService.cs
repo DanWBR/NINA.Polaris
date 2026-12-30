@@ -108,6 +108,7 @@ public class LiveStackingService {
     private int _frameCount;
     private int _framesSavedToDisk;
     private List<DetectedStar>? _referenceStars;
+    private readonly CometStackTracker? _comet;
 
     // Only widen the alignment search (below) when both star lists carry at
     // least this many: with a full field the offset-vote histogram has a clear
@@ -231,6 +232,9 @@ public class LiveStackingService {
     /// <summary>True once the current session is integrating in colour
     /// (ColorStacking + a Bayered reference frame). Drives the colour
     /// broadcast + colour save path.</summary>
+    /// <summary>The comet the stack is on, null when built without one.</summary>
+    public CometStackTracker? Comet => _comet;
+
     public bool ColorActive { get { lock (_lock) { return _colorActive; } } }
 
     /// <summary>Per-rig opt-in: per-pixel kappa-sigma outlier rejection on the
@@ -795,8 +799,10 @@ public class LiveStackingService {
                                 MeridianFlipService? meridian = null,
                                 IGpuCompute? gpu = null,
                                 GraXpertService? graxpert = null,
-                                BgeProducerRouter? bgeRouter = null) {
+                                BgeProducerRouter? bgeRouter = null,
+                                CometStackTracker? comet = null) {
         _relay = relay;
+        _comet = comet;
         _writer = writer;
         _logger = logger;
         _profiles = profiles;
@@ -966,6 +972,7 @@ public class LiveStackingService {
             _colorDeferrals = 0;
             _colorDeferStart = null;
             _referenceStars = null;
+            _comet?.Reset();
             _flipped = false;
             _referencePier = PierSide.pierUnknown;
             MeridianFlipsHandled = 0;
@@ -1327,6 +1334,12 @@ public class LiveStackingService {
             lock (_lock) { _lastFullResFrame = imageData; }
         }
 
+        // A stack on a comet needs one plate solve, to know how many pixels its
+        // motion is. Normally only the first frame waits for it.
+        var middle = (exposureEndedUtc ?? DateTime.UtcNow)
+            .AddSeconds(-Math.Max(0, imageData.MetaData?.Exposure?.ExposureTime ?? 0) / 2);
+        if (_comet != null) await _comet.PrepareAsync(imageData, _frameCount == 0, ct);
+
         // StarDetector feeds StarMatcher for alignment and provides the HFR +
         // star count the trigger orchestrator (LSTR-3) runs on.
         //
@@ -1358,6 +1371,8 @@ public class LiveStackingService {
             // (null for the reference frame / identity). LiveStackStrips
             // applies it per debayered plane, never to the raw CFA.
             AffineTransform? usedTransform = null;
+            // usedTransform with the motion of the comet, when the stack is on one.
+            AffineTransform? toStack = null;
             // Second-order refinement of usedTransform, when it clearly fits
             // the stars better (see PolynomialWarp); null = warp with the affine.
             PolynomialWarp? usedWarp = null;
@@ -1489,6 +1504,7 @@ public class LiveStackingService {
                     // later change can hint a flip before alignment proves it.
                     _referencePier = _equipment?.Telescope?.SideOfPier ?? PierSide.pierUnknown;
                     _flipped = false;
+                    _comet?.Begin(middle, _width, _height, _stackBin);
                 } else {
                     if (props.Width != _width || props.Height != _height) {
                         RecordReject($"size mismatch {props.Width}x{props.Height} vs {_width}x{_height}");
@@ -1532,6 +1548,17 @@ public class LiveStackingService {
                             usedFlipped ? "180-deg-rotated" : "reference-orientation",
                             MeridianFlipsHandled);
                     }
+
+                    toStack = usedTransform;
+                    if (_comet is { Active: true } && usedTransform != null) {
+                        toStack = _comet.Follow(usedTransform, middle, _width, _height, _stackBin);
+                        if (toStack == null) {
+                            RecordReject("waiting for the plate solve that following the comet needs");
+                            return;
+                        }
+                        // The second-order refinement is of the star field.
+                        if (!ReferenceEquals(toStack, usedTransform)) usedWarp = null;
+                    }
                 }
 
                 // The frame is debayered, warped with the transform that aligned
@@ -1556,12 +1583,12 @@ public class LiveStackingService {
 
                 var frame = data;
                 var map = usedWarp != null ? FrameWarp.From(usedWarp)
-                    : usedTransform != null ? FrameWarp.From(usedTransform) : null;
+                    : toStack != null ? FrameWarp.From(toStack) : null;
                 // A mono plane can be warped whole on the GPU, which hands back
                 // a frame that is already on the reference grid. A mosaic can't.
-                if (_gpu.IsHardware && usedTransform != null && usedWarp == null
+                if (_gpu.IsHardware && toStack != null && usedWarp == null
                         && (pattern == BayerPatternEnum.None || pattern == BayerPatternEnum.Auto)
-                        && _gpu.TryWarpAffine(data, _width, _height, usedTransform, out var warped)) {
+                        && _gpu.TryWarpAffine(data, _width, _height, toStack, out var warped)) {
                     frame = warped;
                     map = null;
                 }
