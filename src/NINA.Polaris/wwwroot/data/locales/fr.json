@@ -5858,5 +5858,13 @@
   "Following {name}: it moved {px} px since the first frame": "Suivi de {name} : elle s'est déplacée de {px} px depuis la première image",
   "The plate solve failed, so this stack is on the stars": "La résolution astrométrique a échoué, cet empilement est donc sur les étoiles",
   "{name} is not in this field, so this stack is on the stars": "{name} n'est pas dans ce champ, cet empilement est donc sur les étoiles",
-  "{name} is in this field": "{name} est dans ce champ"
+  "{name} is in this field": "{name} est dans ce champ",
+  "Predictive PEC": "PEC prédictif",
+  "Predictive weight": "Poids de la prédiction",
+  "Worm period (s)": "Période de la vis sans fin (s)",
+  "Measure the worm period while guiding": "Mesurer la période de la vis pendant le guidage",
+  "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Apprend l'erreur périodique de l'engrenage AD et la corrige avant qu'elle n'apparaisse. Il lui faut deux périodes de la vis pour apprendre et, d'ici là, il guide comme Hysteresis. L'agressivité en AD définit la part de l'erreur mesurée qui est corrigée ; PHD2 utilise 60 %.",
+  "Predicting, worm period {s} s": "Prédiction active, période de la vis de {s} s",
+  "Learning the gear: {p}%, worm period {s} s": "Apprentissage de l'engrenage : {p} %, période de la vis de {s} s",
+  "Predictive PEC settings failed": "Échec de l'enregistrement des réglages du PEC prédictif"
 }

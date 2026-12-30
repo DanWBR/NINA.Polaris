@@ -71,6 +71,9 @@ public sealed partial class NativeGuider {
             // before the run's state goes away. Here rather than per frame: one
             // profile write per session instead of one per guide frame.
             PersistPredictiveModel();
+            _raAlgo.GuidingStopped();
+            _decAlgo.GuidingStopped();
+            PersistPpecPeriod();
         }
         if (resetSession) ResetSessionState();
         // MEMOPT2: guiding retains almost nothing but churns ~2-3 full guide
@@ -202,7 +205,8 @@ public sealed partial class NativeGuider {
             // signal the star was gone. Skip the pulse; alert occasionally.
             if (AppState == "Guiding") SetAppState("LostLock");
             if (_starLostCount % 5 == 1) RaiseAlert("Guide star lost; skipping correction.");
-            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, 0, 0, snr, hfd, false));
+            int blindMs = await DeducedMoveAsync(mount, expMs, ct);
+            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, blindMs, 0, snr, hfd, false));
             BuildView(curX, curY, snr, false);
 
             // A settle in progress keeps its clock running while the star is
@@ -258,7 +262,8 @@ public sealed partial class NativeGuider {
                 _massRejectStreak = 0;
             }
             SetActivity(null);
-            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, 0, 0, snr, hfd, false));
+            int blindMs = await DeducedMoveAsync(mount, expMs, ct);
+            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, blindMs, 0, snr, hfd, false));
             BuildView(curX, curY, snr, true);
             _distanceChecker.Activate();
             await NoteRejectedWhileLostAsync(cam, ct);
@@ -280,7 +285,8 @@ public sealed partial class NativeGuider {
             _logger.LogDebug("Frame dropped: offset {Dist:F2}px against a smoothed average of {Avg:F2}px",
                              distPx, _errorTracker.AvgDistanceLong);
             SetActivity(null);
-            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, 0, 0, snr, hfd, false));
+            int blindMs = await DeducedMoveAsync(mount, expMs, ct);
+            PushStep(new PortableGuideStep(NowMs(), 0, 0, 0, 0, blindMs, 0, snr, hfd, false));
             BuildView(curX, curY, snr, true);
             await NoteRejectedWhileLostAsync(cam, ct);
             _perf.NoteNotApplied(NowMs());
@@ -319,13 +325,15 @@ public sealed partial class NativeGuider {
         _lastGuideMs = nowMs;
 
         // Per-axis algorithm: correction (pixels) to apply this frame.
-        double raCorr = _raAlgo.Result(raPx, dtSec);
-        double decCorr = _decAlgo.Result(decPx, dtSec);
+        var frame = new GuideFrameInfo(dtSec, snr, expMs / 1000.0);
+        double raCorr = _raAlgo.Result(raPx, frame);
+        double decCorr = _decAlgo.Result(decPx, frame);
 
         // Predicted next-frame error (pixels) when a predictive algorithm is
         // active, for the guide-chart overlay; 0 for reactive algorithms.
         double scaleP = PixelScale > 0 ? PixelScale : 1.0;
-        double predRaAs = (_raAlgo as PredictiveAlgorithm)?.LastPredictedError * scaleP ?? 0.0;
+        double predRaAs = ((_raAlgo as PpecAlgorithm)?.LastPrediction
+                           ?? (_raAlgo as PredictiveAlgorithm)?.LastPredictedError ?? 0.0) * scaleP;
         double predDecAs = (_decAlgo as PredictiveAlgorithm)?.LastPredictedError * scaleP ?? 0.0;
 
         // Rates: RA scaled for declination, Dec from calibration.
@@ -396,6 +404,26 @@ public sealed partial class NativeGuider {
         // Delay so the loop cadence ≈ exposure period (capture already
         // consumed most of it; the camera blocks for the exposure).
         await Task.CompletedTask;
+    }
+
+    /// <summary>Dead reckoning, as PHD2 does it: while no star can be measured,
+    /// an algorithm that knows the gear goes on correcting what it predicts.
+    /// Only PPEC does, and only on RA. Returns the pulse sent, ms.</summary>
+    private async Task<int> DeducedMoveAsync(ITelescope? mount, int expMs, CancellationToken ct) {
+        double corr = _raAlgo.Deduce(expMs / 1000.0);
+        if (corr == 0.0 || !_calibration.IsValid) return 0;
+        if (mount is not { IsConnected: true } || !mount.Capabilities.SupportsPulseGuide) return 0;
+        double decRad = double.IsNaN(mount.Declination) ? _calibration.DeclinationRad : mount.Declination * Deg2Rad;
+        int ms = MountCoordTransform.ComputeMoveDurationMs(
+            corr, MountCoordTransform.RaRateAtDec(_calibration, decRad), Math.Max(0, Rig.NativeMaxRaDurationMs));
+        if (ms <= 0) return 0;
+        try {
+            await mount.PulseGuideAsync(corr >= 0 ? GuideDirections.guideEast : GuideDirections.guideWest, ms, ct);
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            _logger.LogWarning(ex, "Pulse guide failed");
+            return 0;
+        }
+        return ms;
     }
 
     /// <summary>Test seam: a guiding session as the loop leaves it between
@@ -496,6 +524,8 @@ public sealed partial class NativeGuider {
                 DroppedFrames = 0
             };
         }
+        _raAlgo.SettleDone(result.Status == 0);
+        _decAlgo.SettleDone(result.Status == 0);
         RaiseSettled(result);
     }
 

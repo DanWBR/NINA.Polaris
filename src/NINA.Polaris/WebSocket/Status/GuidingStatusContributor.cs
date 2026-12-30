@@ -137,6 +137,8 @@ public sealed class GuidingStatusContributor : IStatusContributor {
                 minMoveRaPx = activeGuider.MinMoveRaPx,
                 minMoveDecPx = activeGuider.MinMoveDecPx,
                 decGuideMode = activeGuider.DecGuideMode,
+                // What PPEC has learned; null for every other algorithm.
+                ppec = (activeGuider as NativeGuider)?.PpecStatus,
                 pixelScale = activeGuider.PixelScale,
                 rmsRA = activeGuider.RmsRA,
                 rmsDec = activeGuider.RmsDec,

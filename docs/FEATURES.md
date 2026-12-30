@@ -171,7 +171,8 @@ Keep stars round during long exposures. Two interchangeable backends.
   - Dithering with ASIAIR-style settle readout (shows live settle error
     until it stays under tolerance).
   - Star-lost detection and a watchdog that keeps the UI responsive.
-  - Predictive algorithm option (periodic-error + drift modeling).
+  - Predictive PEC on RA: PHD2's Gaussian process algorithm, which learns the
+    periodic error of the mount and corrects it ahead of time.
   - ZFilter option: a low-pass algorithm ported from PHD2 that smooths noise
     and seeing while still chasing drift, with a per-rig exposure-factor tuning.
   - Meridian-flip aware (pauses/resumes around the flip).

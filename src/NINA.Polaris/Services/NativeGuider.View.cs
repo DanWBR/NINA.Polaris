@@ -68,7 +68,9 @@ public sealed partial class NativeGuider {
         // offered. A rig saved while it was gets PHD2's default for the axis.
         var raAlgoName = string.IsNullOrWhiteSpace(Rig.NativeRaAlgorithm) ? "hysteresis" : Rig.NativeRaAlgorithm;
         if (raAlgoName.Equals("predictive", StringComparison.OrdinalIgnoreCase)) raAlgoName = "hysteresis";
-        _raAlgo = GuideAlgorithmFactory.Create(
+        bool ppec = raAlgoName.Equals("ppec", StringComparison.OrdinalIgnoreCase);
+        if (ppec) BuildPpec();
+        else _raAlgo = GuideAlgorithmFactory.Create(
             raAlgoName,
             minMove: Math.Max(0.0, Rig.NativeMinMoveRaPx),
             aggression: Math.Clamp(Rig.NativeRaAggression, 0.0, 2.0),
@@ -79,7 +81,8 @@ public sealed partial class NativeGuider {
         // has, so Dec no longer offers it. A rig saved while it did falls back
         // to the default instead of feed-forwarding a phantom worm.
         var decAlgoName = string.IsNullOrWhiteSpace(Rig.NativeDecAlgorithm) ? "resistswitch" : Rig.NativeDecAlgorithm;
-        if (decAlgoName.Equals("predictive", StringComparison.OrdinalIgnoreCase)) decAlgoName = "resistswitch";
+        if (decAlgoName.Equals("predictive", StringComparison.OrdinalIgnoreCase)
+            || decAlgoName.Equals("ppec", StringComparison.OrdinalIgnoreCase)) decAlgoName = "resistswitch";
         _decAlgo = GuideAlgorithmFactory.Create(
             decAlgoName,
             minMove: Math.Max(0.0, Rig.NativeMinMoveDecPx),
@@ -87,7 +90,9 @@ public sealed partial class NativeGuider {
             hysteresis: Math.Clamp(Rig.NativeRaHysteresis, 0.0, 0.99),
             wormPeriodSec: wormSec, predictiveWindow: predWin, predictiveBlend: predBlend,
             zfilterExpFactor: zExp);
-        _raAlgo.Reset();
+        // PPEC keeps its model across a settings change; the start of guiding
+        // decides whether it still describes where the worm is.
+        if (!ppec) _raAlgo.Reset();
         _decAlgo.Reset();
         ResetFrameChecks();
         _lastGuideMs = 0;
@@ -105,6 +110,54 @@ public sealed partial class NativeGuider {
                         : Rig.NativeMaxDecDurationMs > 0 ? Rig.NativeMaxDecDurationMs / 2 : 0;
         _backlashComp = new BacklashComp(measuredBacklash, backlashCap, _backlashComp);
         _backlashComp.Reset();
+    }
+
+    /// <summary>The rig and pixel scale the PPEC model was learned with. Its
+    /// data are pixels of one guide camera on one mount, so it serves no other.</summary>
+    private string _ppecKey = "";
+
+    private void BuildPpec() {
+        // RA aggressiveness is PHD2's reactive weight, which ends at 100 %.
+        double reactive = Math.Clamp(Rig.NativeRaAggression, 0.0, 1.0);
+        double minMove = Math.Max(0.0, Rig.NativeMinMoveRaPx);
+        var key = $"{Rig.Id}|{PixelScale:F3}";
+        if (_raAlgo is PpecAlgorithm current && key == _ppecKey) {
+            current.Configure(reactive, Rig.NativePpecPredictiveWeight, minMove,
+                              Rig.NativePpecPeriodSec, Rig.NativePpecAutoPeriod);
+            return;
+        }
+        _ppecKey = key;
+        _raAlgo = new PpecAlgorithm(reactive, Rig.NativePpecPredictiveWeight, minMove,
+                                    Rig.NativePpecPeriodSec, Rig.NativePpecAutoPeriod);
+    }
+
+    /// <summary>What the PPEC model knows, for the GUIDE panel. Null when the
+    /// RA axis uses another algorithm.</summary>
+    public object? PpecStatus => _raAlgo is PpecAlgorithm p
+        ? new { periodSec = p.PeriodSec, learned = p.LearnedFraction }
+        : null;
+
+    /// <summary>Keep the worm period PPEC measured, as PHD2 does, so the next
+    /// night starts from it.</summary>
+    private void PersistPpecPeriod() {
+        // After a rig switch the model is still the previous mount's.
+        if (_raAlgo is not PpecAlgorithm p || !_ppecKey.StartsWith(Rig.Id + "|", StringComparison.Ordinal)) return;
+        double period = Math.Round(p.PeriodSec, 2);
+        if (!Rig.NativePpecAutoPeriod || Math.Abs(period - Rig.NativePpecPeriodSec) < 0.05) return;
+        try {
+            _profiles.UpdateEquipmentProfile(Rig.Id, r => r.NativePpecPeriodSec = period);
+            _logger.LogInformation("PPEC: saved the worm period, {Period:F1} s", period);
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "PPEC: the worm period was not saved");
+        }
+    }
+
+    /// <summary>Pixels the guide star crosses in one second of sidereal motion.</summary>
+    private double SiderealRatePx() {
+        double dec = _equipment.Telescope?.Declination ?? double.NaN;
+        double cos = Math.Max(0.01, Math.Cos((double.IsFinite(dec) ? dec : 0) * Deg2Rad));
+        // Without a pixel scale, PHD2's fallback: the calibrated pulse rate.
+        return PixelScale > 0 ? 15.041 * cos / PixelScale : _calibration.XRate * 1000.0;
     }
 
     /// <summary>The rig's saved periodic-error model, converted back into the

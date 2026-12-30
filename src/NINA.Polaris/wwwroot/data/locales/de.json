@@ -5858,5 +5858,13 @@
   "Following {name}: it moved {px} px since the first frame": "Folge {name}: {px} px Bewegung seit dem ersten Bild",
   "The plate solve failed, so this stack is on the stars": "Das Plate Solving ist fehlgeschlagen, daher liegt dieser Stack auf den Sternen",
   "{name} is not in this field, so this stack is on the stars": "{name} ist nicht in diesem Feld, daher liegt dieser Stack auf den Sternen",
-  "{name} is in this field": "{name} ist in diesem Feld"
+  "{name} is in this field": "{name} ist in diesem Feld",
+  "Predictive PEC": "Prädiktives PEC",
+  "Predictive weight": "Gewicht der Vorhersage",
+  "Worm period (s)": "Schneckenperiode (s)",
+  "Measure the worm period while guiding": "Schneckenperiode beim Guiding messen",
+  "Learns the periodic error of the RA gear and corrects it before it shows. It needs two worm periods to learn, and until then it guides like Hysteresis. RA aggressiveness sets how much of the measured error is corrected; PHD2 uses 60%.": "Lernt den periodischen Fehler des RA-Getriebes und korrigiert ihn, bevor er sichtbar wird. Zum Lernen sind zwei Schneckenperioden nötig; bis dahin wird wie mit Hysteresis nachgeführt. Die RA-Aggressivität legt fest, wie viel des gemessenen Fehlers korrigiert wird; PHD2 verwendet 60 %.",
+  "Predicting, worm period {s} s": "Vorhersage aktiv, Schneckenperiode {s} s",
+  "Learning the gear: {p}%, worm period {s} s": "Getriebe wird gelernt: {p} %, Schneckenperiode {s} s",
+  "Predictive PEC settings failed": "Einstellungen des prädiktiven PEC konnten nicht gespeichert werden"
 }

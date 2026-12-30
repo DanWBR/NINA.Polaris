@@ -586,7 +586,9 @@ vendor SDKs and dynamically-loaded plugins - see
   centroid, calibration, Hysteresis + Resist-Switch algorithms,
   camera/mount transforms) to C#. Each ported file carries the PHD2
   BSD-3 header; the full license text is in
-  [`licenses/PHD2-LICENSE.txt`](licenses/PHD2-LICENSE.txt). PHD2 is
+  [`licenses/PHD2-LICENSE.txt`](licenses/PHD2-LICENSE.txt). The Predictive
+  PEC algorithm has its own BSD-3 license, in
+  [`licenses/PHD2-PPEC-LICENSE.txt`](licenses/PHD2-PPEC-LICENSE.txt). PHD2 is
   Copyright (c) the Open PHD Guiding development team and the Max Planck
   Society. See https://openphdguiding.org.
 - **GeoNames** -- CC BY 4.0. A reduced extract of the cities5000, admin1Codes
