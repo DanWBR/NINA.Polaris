@@ -410,6 +410,9 @@ function ninaApp() {
         // number.
         stats: { starCount: '--', hfr: null, mean: null, snr: null, width: 0, height: 0,
                  stackWidth: 0, stackHeight: 0 },
+        // The size the server chose for the stack picture on THIS browser, and
+        // what kept it from being larger. Null until a colour stack arrives.
+        stackView: null,
         currentTime: '--:--:--',
         // Battery of the CLIENT device (tablet/phone/laptop showing the
         // UI), via the browser Battery Status API. supported stays false
@@ -9944,7 +9947,7 @@ function ninaApp() {
                 // disabled the operator's Stretch / WB controls
                 // (reported from the field). Always ask for raw; the
                 // server defaults to raw anyway, this is belt + braces.
-                this._wsSendTracked(ws, JSON.stringify({ mode: 'raw' }));
+                this._wsSendTracked(ws, JSON.stringify({ mode: 'raw', ...this._streamLimits() }));
             };
 
             ws.onmessage = (evt) => {
@@ -9956,11 +9959,18 @@ function ninaApp() {
                         const msg = JSON.parse(evt.data);
                         if (msg.type === 'connected') {
                             this._imageClientId = msg.clientId;
+                        } else if (msg.type === 'stackView') {
+                            this.stackView = msg;
                         }
                     } catch (e) { }
                     return;
                 }
                 this._netRx(evt.data.byteLength || 0);
+                // Tells the server when a big frame got here: from that it knows
+                // the speed of this connection and picks the size of the stack
+                // picture (StackViewSizing on the server).
+                if (evt.data.byteLength >= 500000)
+                    this._wsSendTracked(ws, JSON.stringify({ received: evt.data.byteLength, ...this._streamLimits() }));
                 this._enqueueImageFrame(evt.data);
             };
 
@@ -9971,6 +9981,39 @@ function ninaApp() {
             ws.onerror = () => { };
 
             this.imageWs = ws;
+        },
+
+        // How large a stack picture this browser wants ("Preview quality", 0 =
+        // the whole stack) and can hold. Graphics limits are 4096 at least; a
+        // device with 4 GB of memory or less stays there whatever they are.
+        _streamLimits() {
+            if (!this._streamDeviceMax) {
+                let max = 4096;
+                try {
+                    const gl = this._gl || document.createElement('canvas').getContext('webgl2');
+                    if (gl) max = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
+                    if (gl && gl !== this._gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
+                } catch (e) { /* keep 4096 */ }
+                if ((navigator.deviceMemory || 8) <= 4) max = Math.min(max, 4096);
+                this._streamDeviceMax = max;
+            }
+            return { maxDim: this.previewMaxDim | 0, deviceMaxDim: this._streamDeviceMax };
+        },
+
+        // One line under "Stacking resolution": what is on screen and why it
+        // isn't larger.
+        stackViewText() {
+            const v = this.stackView;
+            if (!v) return '';
+            const p = { w: v.width, h: v.height, n: v.mbps };
+            switch (v.limit) {
+                case 'none': return this.$t('On screen: {w}×{h}, the whole stack', p);
+                case 'network': return this.$t('On screen: {w}×{h}, limited by the network speed ({n} Mbps)', p);
+                case 'memory': return this.$t('On screen: {w}×{h}, limited by the free memory on the host', p);
+                case 'quality': return this.$t('On screen: {w}×{h}, limited by Preview quality in Appearance', p);
+                case 'device': return this.$t('On screen: {w}×{h}, limited by this device', p);
+                default: return this.$t('On screen: {w}×{h}, measuring the network speed', p);
+            }
         },
 
         // ---- Self-signed certificate gate --------------------------------
@@ -10668,7 +10711,15 @@ function ninaApp() {
                     this._renderJpegFrame(arrayBuffer);
                 }
             } else {
-                this._renderRawFrame(arrayBuffer);
+                const t0 = performance.now();
+                await this._renderRawFrame(arrayBuffer);
+                // The page can't react while it draws, so the server counts that
+                // time too. The first one also compiles the shaders.
+                if (chipFrameKind === 6 && this._stackDrawnOnce) {
+                    this._wsSendTracked(this.imageWs, JSON.stringify({
+                        drawn: arrayBuffer.byteLength, drawMs: Math.round(performance.now() - t0) }));
+                }
+                if (chipFrameKind === 6) this._stackDrawnOnce = true;
             }
         },
 
@@ -13005,6 +13056,22 @@ function ninaApp() {
             }
         },
 
+        // The pixels of a frame that travelled uncompressed, in place: LZ4 stores
+        // it as one run of literals (0xF0, the length in steps of 255, the bytes)
+        // and a second copy of a 150 MB stack is worth avoiding. Null when the
+        // frame is really compressed.
+        _storedPixels(arrayBuffer, block, size) {
+            const head = block.length - size;
+            if (size < 15 || head < 2 || block[0] !== 0xF0) return null;
+            let n = 15;
+            for (let i = 1; i < head; i++) {
+                n += block[i];
+                if ((block[i] === 255) === (i === head - 1)) return null;
+            }
+            const at = block.byteOffset + head;
+            return n === size && !(at & 1) ? new Uint16Array(arrayBuffer, at, size / 2) : null;
+        },
+
         // LSPP-5: async because the WASM stack path awaits BGE
         // pre-processing. handleImageFrame chains this call without
         // awaiting -- safe because there's no synchronous downstream
@@ -13020,6 +13087,7 @@ function ninaApp() {
             // Surface the true frame resolution in the stats row (preview /
             // live / autorun all stream raw frames through here).
             if (width > 0 && height > 0) { this.stats.width = width; this.stats.height = height; }
+            this.stats.fromStack = false;
             const bitDepth = dv.getInt32(12, true);
             const bayerPattern = dv.getInt32(16, true);
             const uncompressedSize = dv.getInt32(20, true);
@@ -13068,6 +13136,7 @@ function ninaApp() {
             // mono frame into thirds.
             const channels = (headerLen >= 32 && arrayBuffer.byteLength >= 36)
                 ? dv.getInt32(32, true) : 1;
+            this.stats.fromStack = frameKind === 6 && channels >= 3;
 
             // LIVE-TRACE (FIELD6-8): client half of the server's LIVE-TRACE.
             // Pairs 1:1 with the "-> RelayImageAsync" line in the app LOG, so a
@@ -13119,7 +13188,9 @@ function ninaApp() {
             // real (Bayered) frame from the server or the client stack takes over.
             // Re-arm on a geometry change (a genuine OSC→mono switch only happens
             // on a camera reconnect, which restarts the capture at a new size).
-            if (frameKind === 0 || frameKind === 6) {
+            // A frame with three planes already has its colour, and its size changes
+            // with the speed of the network: it isn't part of this.
+            if ((frameKind === 0 || frameKind === 6) && channels < 3) {
                 // Re-arm the colour latch only on a genuine change in the RAW
                 // frame geometry (an OSC→mono camera swap restarts capture at a
                 // new sensor size). Do NOT reset on the FIRST raw frame after
@@ -13149,18 +13220,18 @@ function ninaApp() {
             }
 
             const compressedData = new Uint8Array(arrayBuffer, 4 + headerLen);
-            const decompressed = new Uint8Array(uncompressedSize);
-
-            try {
-                LZ4.decompress(compressedData, decompressed);
-            } catch (e) {
-                console.warn('LZ4 decompress failed, using JPEG fallback');
-                this._fetchPreviewFallback();
-                return;
+            let pixels = this._storedPixels(arrayBuffer, compressedData, uncompressedSize);
+            if (!pixels) {
+                const decompressed = new Uint8Array(uncompressedSize);
+                try {
+                    LZ4.decompress(compressedData, decompressed);
+                } catch (e) {
+                    console.warn('LZ4 decompress failed, using JPEG fallback');
+                    this._fetchPreviewFallback();
+                    return;
+                }
+                pixels = new Uint16Array(decompressed.buffer);
             }
-
-            // Convert to uint16 array
-            let pixels = new Uint16Array(decompressed.buffer);
 
             // Some native video streams (ZWO ASI under indi_asi_ccd at
             // 8-bit FITS, for example) advertise BITPIX=16 in the
@@ -13690,10 +13761,10 @@ function ninaApp() {
             this.previewMaxDim = [2048, 4096, 0].includes(n) ? n : 4096;
             try { localStorage.setItem('nina-preview-maxdim', String(this.previewMaxDim)); } catch { }
             try { this.applyManualStretch(); } catch (e) { /* no frame yet */ }
-            // The COLOUR live-stack preview is a server-rendered JPEG (no raw
-            // render path), so it can't read previewMaxDim locally, push it so
-            // the colour LIVE preview matches "Preview quality" too.
+            // The server reduces the colour live stack before it sends it, so it
+            // has to know the limit.
             this.pushPreviewDim();
+            this._wsSendTracked(this.imageWs, JSON.stringify(this._streamLimits()));
         },
         pushPreviewDim() {
             try { this.apiPost('/api/livestack/preview-dim', { dim: this.previewMaxDim | 0 }); }
@@ -39508,6 +39579,14 @@ function ninaApp() {
             const frame = w + '×' + h;
             if (!(sw > 0) || (sw === w && sh === h)) return frame;
             return frame + ' ' + this.$t('(stack {w}×{h})', { w: sw, h: sh });
+        },
+
+        resolutionTitle() {
+            const s = this.stats;
+            if (!(s.stackWidth > 0) || s.stackWidth === s.width) return '';
+            return s.fromStack
+                ? this.$t('The picture on screen has this size; the live stack has the size in brackets.')
+                : this.$t('The camera returns this frame size; the live stack works at the reduced resolution in brackets.');
         },
 
         // MB below a gigabyte, GB above: "18218 MB" does not read as a warning

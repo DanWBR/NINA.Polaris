@@ -195,6 +195,49 @@ This setting reduces **only the live view**. Frames saved to disk are
 always written at full sensor resolution, so the subs you keep for
 later processing are never degraded by a choice made here.
 
+### The size on your screen {#sec-stack-on-screen}
+
+The stack in memory and the picture on your screen can have different
+sizes. A colour stack travels to the browser with its full 16 bits per
+channel, so that the histogram and the stretch work on the real data. At
+26 MP that is about 157 MB for every new frame, which is too much for most
+Wi-Fi networks.
+
+So Polaris measures how long the pictures take to arrive at each browser,
+and sends the largest one that arrives in time: within a quarter of the
+time between two frames, from 1 to 5 seconds. If the network gets slower,
+the next pictures are smaller. If it gets faster, they grow again over a
+few frames. Each browser is measured separately, so a computer on the
+cable can show more detail than a tablet on Wi-Fi at the same moment.
+
+For a 26 MP camera stacking at 1:1, with one frame a minute:
+
+| Picture on screen | Size per frame | Network speed it needs |
+|---|---|---|
+| 1562 x 1044 | 10 MB | 16 Mbps |
+| 2083 x 1392 | 17 MB | 28 Mbps |
+| 3124 x 2088 | 39 MB | 63 Mbps |
+| 6248 x 4176 | 157 MB | 251 Mbps |
+
+The line under **Stacking resolution** shows the size on your screen and
+what limits it:
+
+- **the network speed**, with the speed that Polaris measured;
+- **the free memory on the host:** preparing the whole 26 MP picture
+  takes about 700 MB more on the host, so boards with little memory send
+  a smaller one;
+- **Preview quality**, in Settings, Appearance. It is an upper limit. The
+  default, High, stops at about 4096 px, so choose **Native** if you want
+  to see a larger stack whole;
+- **this device:** its graphics can't hold a larger picture, or it took
+  more than 2 seconds to draw one.
+
+The first frame after you open the page always comes at a reduced size
+(about 1500 px on the longest side), because Polaris hasn't measured the
+network yet. None of this changes the stack itself: **Save**, plate
+solving and annotation always use it at its full stacking resolution. A
+mono stack is always sent whole.
+
 ### What it takes
 
 Peak memory of the whole Polaris process while stacking subs of an

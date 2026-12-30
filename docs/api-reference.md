@@ -89,7 +89,7 @@ how-to guides see the [user guide](user-guide/README.md).
 | GET | `/api/image/latest/stats?withStars` | Image dimensions + mean/median/min/max/stddev/MAD (+ optional star detection HFR stats) |
 | GET | `/api/image/latest/histogram?bins=256` | Pixel-value histogram |
 | GET | `/api/image/latest/stars?maxStars&sigma` | Detected star list with (x, y, HFR, flux, peak) |
-| GET | `/api/image/stream/clients` | Per-client WebSocket diagnostics (mode, latency, streaks) |
+| GET | `/api/image/stream/clients` | Per-client WebSocket diagnostics (mode, latency, streaks, measured speed, reduction of the stack picture) |
 | POST | `/api/image/stream/adaptive` | Toggle adaptive bandwidth `{ enabled }` |
 
 ### Guider (PHD2)

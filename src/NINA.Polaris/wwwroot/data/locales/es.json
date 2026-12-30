@@ -5839,5 +5839,13 @@
   "View & install": "Ver e instalar",
   "Check for updates": "Buscar actualizaciones",
   "→ new": "→ nueva",
-  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "El paquete no se instaló. El motivo está en /tmp/polaris-update.log, en el host."
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "El paquete no se instaló. El motivo está en /tmp/polaris-update.log, en el host.",
+  "On screen: {w}×{h}, the whole stack": "En pantalla: {w}×{h}, el apilado completo",
+  "On screen: {w}×{h}, limited by the network speed ({n} Mbps)": "En pantalla: {w}×{h}, limitado por la velocidad de la red ({n} Mbps)",
+  "On screen: {w}×{h}, limited by the free memory on the host": "En pantalla: {w}×{h}, limitado por la memoria libre del host",
+  "On screen: {w}×{h}, limited by Preview quality in Appearance": "En pantalla: {w}×{h}, limitado por la Calidad de la vista previa en Apariencia",
+  "On screen: {w}×{h}, limited by this device": "En pantalla: {w}×{h}, limitado por este dispositivo",
+  "On screen: {w}×{h}, measuring the network speed": "En pantalla: {w}×{h}, midiendo la velocidad de la red",
+  "The picture on screen has this size; the live stack has the size in brackets.": "La imagen en pantalla tiene este tamaño; el apilado en vivo tiene el tamaño entre paréntesis.",
+  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": "Cuánta nitidez puede tener la imagen en pantalla al ampliarla. Un valor mayor usa más memoria gráfica en el dispositivo que estás usando. Para un apilado en vivo en color, esto es un límite: Polaris mide tu red y envía la imagen más grande que llega a tiempo, hasta este tamaño. Las imágenes guardadas tienen siempre la calidad completa."
 }
