@@ -64,9 +64,9 @@ public static class ImageStreamHandler {
             while (ws.State == WebSocketState.Open) {
                 try {
                     // NO artificial receive deadline. This stream is a pure
-                    // CONSUMER: after the handshake the browser never sends
-                    // anything again, and WebSocket ping/pong are control
-                    // frames handled below ReceiveAsync — so a receive timeout
+                    // CONSUMER: after the handshake the browser only reports the
+                    // big frames it got, and WebSocket ping/pong are control
+                    // frames handled below ReceiveAsync, so a receive timeout
                     // guillotined EVERY connection on schedule (PingInterval*3
                     // = 90 s, matching the observed "CONNECT /ws/image-stream
                     // 200 90013.1ms"). That killed whatever frame was in flight
@@ -113,12 +113,15 @@ public static class ImageStreamHandler {
                     _ => ImageRelayService.StreamMode.Jpeg
                 };
                 relay.SetClientMode(clientId, mode);
-                return;
             }
 
-            // Discriminated messages, capability handshake + per-
-            // frame metrics from the client-side WASM stacker. CLST-5.
-        } catch (JsonException) {
+            // Sizes, and what became of the frames: how the stack picture is
+            // fitted to this browser's connection.
+            double? Num(string name) => root.TryGetProperty(name, out var v)
+                && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && Math.Abs(d) < 1e12 ? d : null;
+            relay.ReportFromClient(clientId, (long?)Num("received"), (long?)Num("drawn"), Num("drawMs"),
+                                   (int?)Num("maxDim"), (int?)Num("deviceMaxDim"));
+        } catch (Exception ex) when (ex is JsonException or InvalidOperationException) {
             // Ignore malformed messages
         }
     }

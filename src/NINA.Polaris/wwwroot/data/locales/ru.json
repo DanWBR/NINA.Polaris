@@ -6149,5 +6149,13 @@
   "Polaris was updated to v{version}": "Polaris обновлён до v{version}",
   "This page reloads by itself on the new version. If you close it, the install goes on.": "Страница сама перезагрузится на новой версии. Если её закрыть, установка продолжится.",
   "→ new": "→ новая",
-  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "Пакет не установлен. Причина указана в /tmp/polaris-update.log на хосте."
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "Пакет не установлен. Причина указана в /tmp/polaris-update.log на хосте.",
+  "On screen: {w}×{h}, the whole stack": "На экране: {w}×{h}, стек целиком",
+  "On screen: {w}×{h}, limited by the network speed ({n} Mbps)": "На экране: {w}×{h}, ограничено скоростью сети ({n} Мбит/с)",
+  "On screen: {w}×{h}, limited by the free memory on the host": "На экране: {w}×{h}, ограничено свободной памятью хоста",
+  "On screen: {w}×{h}, limited by Preview quality in Appearance": "На экране: {w}×{h}, ограничено качеством предпросмотра в разделе внешнего вида",
+  "On screen: {w}×{h}, limited by this device": "На экране: {w}×{h}, ограничено этим устройством",
+  "On screen: {w}×{h}, measuring the network speed": "На экране: {w}×{h}, измеряется скорость сети",
+  "The picture on screen has this size; the live stack has the size in brackets.": "Изображение на экране имеет этот размер; размер живого стека указан в скобках.",
+  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": "Насколько чётким может быть изображение на экране при увеличении. Чем выше значение, тем больше графической памяти нужно устройству, которым вы пользуетесь. Для цветного живого стека это предел: Polaris измеряет скорость вашей сети и отправляет самое большое изображение, которое успевает дойти, не больше этого размера. Сохранённые изображения всегда имеют полное качество."
 }

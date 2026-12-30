@@ -550,8 +550,10 @@ public class LiveStackingService {
     /// POST /api/livestack/preview-dim.</summary>
     public int PreviewMaxDim { get; set; } = 4096;
 
-    /// <summary>Hard ceiling on the longest side of the RAW colour frame that
-    /// goes on the wire, whatever the operator picked above.
+    /// <summary>Hard ceiling on the longest side of the STANDARD raw colour
+    /// frame, whatever the operator picked above: what a browser gets until the
+    /// speed of its connection is known, and what the preview endpoint serves.
+    /// After that <see cref="StackViewSizing"/> decides per browser.
     ///
     /// <para>The colour stack now travels as 16-bit RGB rather than a JPEG, so
     /// the browser can stretch it and build a truthful histogram. That costs
@@ -1632,18 +1634,24 @@ public class LiveStackingService {
                 // native means tens of megabytes per integrated frame over a
                 // field WiFi link. The full-resolution stack is built when
                 // annotate, plate solve or the broadcast asks the relay for it.
+                // This is the standard copy: the relay replaces it with a larger
+                // or smaller one for each browser whose speed it knows.
                 int rawDim = PreviewMaxDim <= 0
                     ? RawColorPreviewMaxDim
                     : Math.Clamp(PreviewMaxDim, 512, RawColorPreviewMaxDim);
                 _logger.LogInformation(
                     "LIVE-TRACE   -> RelayColourStackAsync kind=LiveStack ch=3 bayer=None rawDim={Dim} (client stretches and builds its own histogram)",
                     rawDim);
-                var (previewPixels, pw, ph) = BuildColourPreview(rawDim);
-                var preview = new BaseImageData(previewPixels, new ImageProperties {
-                    Width = pw, Height = ph, BitDepth = props.BitDepth, Channels = 3,
-                    IsBayered = false, BayerPattern = BayerPatternEnum.None
-                }, imageData.MetaData);
-                await _relay.RelayColourStackAsync(preview, GetCurrentStackImage);
+                IImageData? Reduced(int factor) {
+                    var (pixels, pw, ph) = BuildColourReduced(factor);
+                    return pixels.Length == 0 ? null : new BaseImageData(pixels, new ImageProperties {
+                        Width = pw, Height = ph, BitDepth = props.BitDepth, Channels = 3,
+                        IsBayered = false, BayerPattern = BayerPatternEnum.None
+                    }, imageData.MetaData);
+                }
+                int stackW = _width, stackH = _height, standard = PreviewFactor(stackW, stackH, rawDim);
+                if (Reduced(standard) is { } preview)
+                    await _relay.RelayColourStackAsync(preview, GetCurrentStackImage, stackW, stackH, standard, Reduced);
             } else {
                 // Stabilize the relayed Bayer pattern: a single frame whose
                 // CCD_CFA was momentarily empty (BayerPattern=None) must not
@@ -2231,11 +2239,18 @@ public class LiveStackingService {
     /// gives for <see cref="GetStackedResultRgb"/>, straight from the
     /// accumulators. The full-size copy was 150 MB per frame at 26 MP.
     /// </summary>
-    internal (ushort[] Pixels, int Width, int Height) BuildColourPreview(int maxDim) {
+    internal (ushort[] Pixels, int Width, int Height) BuildColourPreview(int maxDim)
+        => BuildColourReduced(PreviewFactor(_width, _height, maxDim));
+
+    private static int PreviewFactor(int width, int height, int maxDim)
+        => maxDim > 0 ? Math.Max(1, Math.Max(width, height) / maxDim) : 1;
+
+    /// <summary>The colour stack with every <paramref name="f"/> x
+    /// <paramref name="f"/> pixels averaged into one.</summary>
+    internal (ushort[] Pixels, int Width, int Height) BuildColourReduced(int f) {
         lock (_lock) {
             if (_stackR == null || _stackG == null || _stackB == null) return ([], 0, 0);
             int width = _width, height = _height;
-            int f = maxDim > 0 ? Math.Max(1, Math.Max(width, height) / maxDim) : 1;
             int dw = (width + f - 1) / f, dh = (height + f - 1) / f;
             var dst = new ushort[dw * dh * 3];
             var planes = new[] { _stackR, _stackG, _stackB };

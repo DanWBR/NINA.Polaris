@@ -5837,5 +5837,13 @@
   "View & install": "Ansehen und installieren",
   "Check for updates": "Nach Updates suchen",
   "→ new": "→ neu",
-  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "Das Paket wurde nicht installiert. Der Grund steht in /tmp/polaris-update.log auf dem Host."
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": "Das Paket wurde nicht installiert. Der Grund steht in /tmp/polaris-update.log auf dem Host.",
+  "On screen: {w}×{h}, the whole stack": "Auf dem Bildschirm: {w}×{h}, der ganze Stack",
+  "On screen: {w}×{h}, limited by the network speed ({n} Mbps)": "Auf dem Bildschirm: {w}×{h}, begrenzt durch die Netzwerkgeschwindigkeit ({n} Mbit/s)",
+  "On screen: {w}×{h}, limited by the free memory on the host": "Auf dem Bildschirm: {w}×{h}, begrenzt durch den freien Speicher auf dem Host",
+  "On screen: {w}×{h}, limited by Preview quality in Appearance": "Auf dem Bildschirm: {w}×{h}, begrenzt durch die Vorschauqualität unter Darstellung",
+  "On screen: {w}×{h}, limited by this device": "Auf dem Bildschirm: {w}×{h}, begrenzt durch dieses Gerät",
+  "On screen: {w}×{h}, measuring the network speed": "Auf dem Bildschirm: {w}×{h}, Netzwerkgeschwindigkeit wird gemessen",
+  "The picture on screen has this size; the live stack has the size in brackets.": "Das Bild auf dem Bildschirm hat diese Größe; der Live-Stack hat die Größe in Klammern.",
+  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": "Wie scharf das Bild auf dem Bildschirm beim Vergrößern werden kann. Ein höherer Wert braucht mehr Grafikspeicher auf dem Gerät, das Sie benutzen. Für einen Live-Stack in Farbe ist das eine Obergrenze: Polaris misst Ihr Netzwerk und sendet das größte Bild, das rechtzeitig ankommt, bis zu dieser Größe. Gespeicherte Bilder haben immer die volle Qualität."
 }

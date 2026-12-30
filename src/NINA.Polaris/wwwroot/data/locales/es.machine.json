@@ -3689,5 +3689,13 @@
   "View & install": true,
   "Check for updates": true,
   "→ new": true,
-  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": true
+  "The package did not install. The reason is in /tmp/polaris-update.log on the host.": true,
+  "On screen: {w}×{h}, the whole stack": true,
+  "On screen: {w}×{h}, limited by the network speed ({n} Mbps)": true,
+  "On screen: {w}×{h}, limited by the free memory on the host": true,
+  "On screen: {w}×{h}, limited by Preview quality in Appearance": true,
+  "On screen: {w}×{h}, limited by this device": true,
+  "On screen: {w}×{h}, measuring the network speed": true,
+  "The picture on screen has this size; the live stack has the size in brackets.": true,
+  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": true
 }

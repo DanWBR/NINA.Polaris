@@ -135,6 +135,17 @@ public class ImageRelayService : IDisposable {
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(60);
     private const int MaxConsecutiveFailures = 3;
 
+    // A frame goes out in pieces of this size. The WebSocket and the connection
+    // below it each copy a whole send into a buffer of their own, so one send of
+    // a 50 MB frame took 100 MB more. The browser puts the pieces together.
+    private const int SendPieceBytes = 256 * 1024;
+
+    /// <summary>Total and available memory of the host in bytes, or null while
+    /// it isn't known.</summary>
+    internal Func<(long Total, long Available)?>? HostMemory { get; set; }
+    private long _lastStackAt;
+    private double? _stackInterval;
+
     public ImageRelayService(ILogger<ImageRelayService> logger) {
         _logger = logger;
     }
@@ -146,9 +157,14 @@ public class ImageRelayService : IDisposable {
     /// container picks this overload because the greediest matching
     /// constructor wins.</summary>
     public ImageRelayService(ILogger<ImageRelayService> logger,
-                              ProfileService profiles) {
+                              ProfileService profiles,
+                              HostMetricsService? metrics = null) {
         _logger = logger;
         _profiles = profiles;
+        if (metrics != null)
+            HostMemory = () => metrics.Latest is { MemoryTotalMB: > 0 } m
+                ? ((long)m.MemoryTotalMB << 20, (long)Math.Max(0, m.MemoryTotalMB - m.MemoryUsedMB) << 20)
+                : null;
     }
 
     /// <summary>FIELD3-2 / FIELD4-3: build a new IImageData with
@@ -476,13 +492,80 @@ public class ImageRelayService : IDisposable {
     }
 
     /// <summary>Broadcast the colour live stack. <paramref name="preview"/> is
-    /// already reduced for the wire, and it is also what the preview endpoint
-    /// serves. <paramref name="buildFull"/> makes the full-resolution stack for
-    /// <see cref="LatestImageData"/>, and answers null once the stack is
-    /// gone.</summary>
+    /// the standard copy, already reduced, and it is also what the preview
+    /// endpoint serves. <paramref name="buildFull"/> makes the full-resolution
+    /// stack for <see cref="LatestImageData"/>, and answers null once the stack
+    /// is gone.</summary>
     public Task<bool> RelayColourStackAsync(IImageData preview, Func<IImageData?> buildFull) {
         _latestFull = new FullStack(preview, buildFull);
         return RelayRgbRawAsync(preview, maxDim: 0, kind: FrameKind.LiveStack);
+    }
+
+    /// <summary>Same, with each browser getting the size that its connection,
+    /// its screen and the memory of this host allow (see
+    /// <see cref="StackViewSizing"/>). <paramref name="buildReduced"/> makes the
+    /// stack reduced by a whole number; it is called once for each size in use
+    /// that isn't the standard one, and the copy is let go once it is sent.</summary>
+    public Task<bool> RelayColourStackAsync(IImageData preview, Func<IImageData?> buildFull,
+            int stackWidth, int stackHeight, int standardFactor, Func<int, IImageData?> buildReduced) {
+        _latestFull = new FullStack(preview, buildFull);
+        CacheRgb(preview, FrameKind.LiveStack);
+        _latestImage = ImageBuffer.FromImageData(preview);
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double? sinceLast = _lastStackAt == 0 ? null : (now - _lastStackAt) / (double)System.Diagnostics.Stopwatch.Frequency;
+        _lastStackAt = now;
+        // The shorter of the last two: a pause for focus or cloud isn't the pace.
+        double? between = sinceLast is { } s && _stackInterval is { } b ? Math.Min(s, b) : sinceLast;
+        _stackInterval = sinceLast;
+
+        var memory = HostMemory?.Invoke() is { } m ? StackViewSizing.MemoryToSpare(m.Total, m.Available) : (long?)null;
+        var groups = new SortedDictionary<int, List<(KeyValuePair<string, ClientEntry> Client, StackViewChoice Choice)>>();
+        foreach (var client in _clients) {
+            // Still receiving the last one: it skips this frame, so nothing is
+            // built for it.
+            if (client.Value.SendLock.CurrentCount == 0) { NoteSkipped(client.Key, client.Value); continue; }
+            var choice = StackViewSizing.Choose(stackWidth, stackHeight, standardFactor, client.Value.Link, between, memory);
+            if (!groups.TryGetValue(choice.Factor, out var list)) groups[choice.Factor] = list = [];
+            list.Add((client, choice));
+        }
+
+        foreach (var (factor, members) in groups) {
+            var image = factor == standardFactor ? preview : buildReduced(factor);
+            if (image == null) continue;   // the stack was reset meanwhile
+            int w = image.Properties.Width, h = image.Properties.Height;
+            var notes = new Dictionary<string, byte[]>();
+            foreach (var (client, choice) in members) {
+                client.Value.Link.Factor = factor;
+                notes[client.Key] = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
+                    type = "stackView", width = w, height = h, stackWidth, stackHeight,
+                    limit = choice.Limit,
+                    mbps = client.Value.Link.BytesPerSecond is { } speed ? Math.Round(speed * 8 / 1e6) : (double?)null
+                });
+            }
+            SendRgb(ImageBuffer.FromImageData(image), FrameKind.LiveStack, stackWidth, stackHeight,
+                    members.Select(x => x.Client).ToList(), notes);
+        }
+        return Task.FromResult(groups.Count > 0);
+    }
+
+    /// <summary>What the browser says about itself and about the frames it got,
+    /// see <see cref="StreamClientLink"/>. Fields it left out are null.</summary>
+    public void ReportFromClient(string id, long? received, long? drawn, double? drawMs, int? wantedMaxDim, int? deviceMaxDim) {
+        if (!_clients.TryGetValue(id, out var entry)) return;
+        if (wantedMaxDim is { } q) entry.Link.WantedMaxDim = Math.Clamp(q, 0, 65536);
+        if (deviceMaxDim is { } d) entry.Link.DeviceMaxDim = d <= 0 ? 0 : Math.Clamp(d, 1024, 65536);
+        if (received is { } r) entry.Link.Received(r);
+        if (drawn is { } n && drawMs is { } ms) entry.Link.Drawn(n, ms);
+    }
+
+    private void CacheRgb(IImageData rgb, FrameKind kind) {
+        // What the preview endpoint, annotate and plate solve read.
+        _latestImageData = rgb;
+        _latestJpeg = null;
+        if (kind == FrameKind.LiveStack) {
+            lock (_stackGate) { _stackImage = rgb; _stackJpeg = null; }
+        }
     }
 
     public Task<bool> RelayRgbRawAsync(IImageData rgb, int maxDim = 1536,
@@ -494,13 +577,8 @@ public class ImageRelayService : IDisposable {
             throw new ArgumentException(
                 "RelayRgbRawAsync needs a 3-channel plane-sequential buffer.", nameof(rgb));
 
-        // Cache the FULL-resolution stack: the preview endpoint, annotate and
-        // plate solve all want the real thing, not the wire copy.
-        _latestImageData = rgb;
-        _latestJpeg = null;
-        if (kind == FrameKind.LiveStack) {
-            lock (_stackGate) { _stackImage = rgb; _stackJpeg = null; }
-        }
+        // Cache what came in, not the wire copy.
+        CacheRgb(rgb, kind);
 
         var (pix, w, h) = maxDim > 0
             ? FitsThumbnailer.DownsampleForPreview(rgb.Data, fw, fh, 3, maxDim)
@@ -511,32 +589,40 @@ public class ImageRelayService : IDisposable {
         _latestImage = buffer;
 
         if (_clients.IsEmpty) return Task.FromResult(false);
+        SendRgb(buffer, kind, fw, fh, _clients.ToList(), null);
+        return Task.FromResult(true);
+    }
 
+    private void SendRgb(ImageBuffer buffer, FrameKind kind, int fromWidth, int fromHeight,
+                         IReadOnlyList<KeyValuePair<string, ClientEntry>> clients,
+                         IReadOnlyDictionary<string, byte[]>? notes) {
         var header = buffer.GetStreamHeader((int)kind);
         var compressed = buffer.RentLz4Compressed(out int compressedLen);
 
         _logger.LogInformation(
             "Relaying RGB stack {W}x{H}x3 ({BitDepth}-bit, from {FW}x{FH}): " +
             "{RawMB:F1}MB raw -> {CompMB:F1}MB LZ4 to {Count} clients",
-            w, h, buffer.BitDepth, fw, fh,
-            (double)pix.Length * 2 / (1024 * 1024),
-            (double)compressedLen / (1024 * 1024), _clients.Count);
+            buffer.Width, buffer.Height, buffer.BitDepth, fromWidth, fromHeight,
+            (double)buffer.PixelData.Length * 2 / (1024 * 1024),
+            (double)compressedLen / (1024 * 1024), clients.Count);
 
-        var prefix = new byte[4 + header.Length];
-        BitConverter.GetBytes(header.Length).CopyTo(prefix, 0);
+        // A frame that LZ4 couldn't make smaller ends with its pixels as they are
+        // (ImageBuffer.StoreAsLiterals). If they start at an even byte the browser
+        // can use them in place, so an odd one gets a byte of padding here.
+        int pad = (header.Length + compressedLen) & 1;
+        var prefix = new byte[4 + header.Length + pad];
+        BitConverter.GetBytes(header.Length + pad).CopyTo(prefix, 0);
         header.CopyTo(prefix, 4);
 
         // Fire-and-forget for the same reason the mono path is (see the WSDRAIN
         // note there): awaiting the drain charges a slow client's download to the
         // stacking loop.
-        _ = BroadcastFrameAsync(prefix, compressed, compressedLen, CancellationToken.None)
+        _ = BroadcastFrameAsync(prefix, compressed, compressedLen, CancellationToken.None, clients, notes)
             .ContinueWith(t => {
                 System.Buffers.ArrayPool<byte>.Shared.Return(compressed);
                 if (t.IsFaulted)
                     _logger.LogWarning(t.Exception, "Background RGB raw relay drain faulted");
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-
-        return Task.FromResult(true);
     }
 
     /// <summary>
@@ -689,14 +775,18 @@ public class ImageRelayService : IDisposable {
     private Task BroadcastFrameAsync(byte[] frame, CancellationToken ct)
         => BroadcastFrameAsync(frame, null, 0, ct);
 
-    /// <summary>Fan a frame out to every client. When <paramref name="payload"/>
-    /// is non-null the frame is sent as TWO WebSocket fragments (prefix then
-    /// payload) so we never have to concatenate a second multi-MB buffer just
+    /// <summary>Fan a frame out to every client, or to
+    /// <paramref name="clients"/>. When <paramref name="payload"/> is non-null
+    /// the frame is sent as several WebSocket fragments (prefix, then the payload
+    /// in pieces) so we never have to concatenate a second multi-MB buffer just
     /// to hand it to SendAsync. Receivers see one reassembled message either
-    /// way. The per-client SendLock is held across both fragments, so they can
-    /// never interleave with another frame.</summary>
+    /// way. The per-client SendLock is held across all of them, so they can
+    /// never interleave with another frame. A client's entry in
+    /// <paramref name="notes"/> goes out as a text message just before.</summary>
     private async Task BroadcastFrameAsync(byte[] frame, byte[]? payload, int payloadLength,
-                                           CancellationToken ct) {
+                                           CancellationToken ct,
+                                           IReadOnlyList<KeyValuePair<string, ClientEntry>>? clients = null,
+                                           IReadOnlyDictionary<string, byte[]>? notes = null) {
         var deadClients = new System.Collections.Concurrent.ConcurrentBag<string>();
 
         // Fan out CONCURRENTLY. This used to await each client in turn, so one
@@ -705,7 +795,8 @@ public class ImageRelayService : IDisposable {
         // a snap POST could sit for tens of seconds after the exposure was
         // already done. Each client has its own SendLock + skip-if-busy
         // backpressure, so they are independent by construction.
-        await Task.WhenAll(_clients.Select(kv => SendToClientAsync(kv.Key, kv.Value, frame, payload, payloadLength, deadClients, ct)));
+        await Task.WhenAll((clients ?? _clients.ToList()).Select(kv =>
+            SendToClientAsync(kv.Key, kv.Value, frame, payload, payloadLength, notes?.GetValueOrDefault(kv.Key), deadClients, ct)));
 
         foreach (var id in deadClients) {
             _logger.LogInformation("Removing dead client: {Id}", id);
@@ -714,7 +805,7 @@ public class ImageRelayService : IDisposable {
     }
 
     private async Task SendToClientAsync(string id, ClientEntry entry, byte[] frame, byte[]? payload,
-                                         int payloadLength,
+                                         int payloadLength, byte[]? note,
                                          System.Collections.Concurrent.ConcurrentBag<string> deadClients,
                                          CancellationToken ct) {
             if (entry.Ws.State != WebSocketState.Open) {
@@ -736,17 +827,17 @@ public class ImageRelayService : IDisposable {
                 return;
             }
             if (!acquired) {
-                entry.SkippedFrames++;
-                if (entry.SkippedFrames % 10 == 0) {
-                    _logger.LogWarning("Client {Id} skipped {Count} frames (slow consumer)", id, entry.SkippedFrames);
-                }
+                NoteSkipped(id, entry);
                 return;
             }
 
             try {
                 using var sendCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 sendCts.CancelAfter(SendTimeout);
+                if (note != null)
+                    await entry.Ws.SendAsync(note, WebSocketMessageType.Text, true, sendCts.Token);
                 var sendStart = DateTime.UtcNow;
+                entry.Link.Sending(frame.Length + (payload == null ? 0 : payloadLength));
                 if (payload == null) {
                     await entry.Ws.SendAsync(frame, WebSocketMessageType.Binary, true, sendCts.Token);
                 } else {
@@ -754,19 +845,24 @@ public class ImageRelayService : IDisposable {
                     // payload. The peer reassembles them into one message.
                     await entry.Ws.SendAsync(frame, WebSocketMessageType.Binary, false, sendCts.Token);
                     // payload is a POOLED, oversized buffer: send only the real bytes.
-                    await entry.Ws.SendAsync(payload.AsMemory(0, payloadLength),
-                                             WebSocketMessageType.Binary, true, sendCts.Token);
+                    for (int at = 0; at < payloadLength; at += SendPieceBytes) {
+                        int n = Math.Min(SendPieceBytes, payloadLength - at);
+                        await entry.Ws.SendAsync(payload.AsMemory(at, n), WebSocketMessageType.Binary,
+                                                 at + n == payloadLength, sendCts.Token);
+                    }
                 }
                 entry.LastSendDuration = DateTime.UtcNow - sendStart;
                 entry.ConsecutiveFailures = 0;
                 entry.SkippedFrames = 0;
             } catch (OperationCanceledException) when (!ct.IsCancellationRequested) {
+                entry.Link.SendFailed();
                 entry.ConsecutiveFailures++;
                 _logger.LogWarning("Send to client {Id} timed out (failure {N}/{Max})",
                     id, entry.ConsecutiveFailures, MaxConsecutiveFailures);
                 if (entry.ConsecutiveFailures >= MaxConsecutiveFailures)
                     deadClients.Add(id);
             } catch (WebSocketException ex) {
+                entry.Link.SendFailed();
                 entry.ConsecutiveFailures++;
                 _logger.LogWarning("WebSocket error for client {Id}: {Msg} (failure {N}/{Max})",
                     id, ex.Message, entry.ConsecutiveFailures, MaxConsecutiveFailures);
@@ -780,6 +876,12 @@ public class ImageRelayService : IDisposable {
                 // guard anyway so a teardown race never escapes the relay.
                 try { entry.SendLock.Release(); } catch (ObjectDisposedException) { }
             }
+    }
+
+    private void NoteSkipped(string id, ClientEntry entry) {
+        entry.SkippedFrames++;
+        if (entry.SkippedFrames % 10 == 0)
+            _logger.LogWarning("Client {Id} skipped {Count} frames (slow consumer)", id, entry.SkippedFrames);
     }
 
     /// <summary>The current live stack as a JPEG, or null when there is no
@@ -917,6 +1019,7 @@ public class ImageRelayService : IDisposable {
         public StreamMode Mode { get; set; } = StreamMode.Raw;
         public StreamMode RequestedMode { get; set; } = StreamMode.Raw;
         public TimeSpan LastSendDuration { get; set; }
+        public StreamClientLink Link { get; } = new();
 
         public ClientEntry(System.Net.WebSockets.WebSocket ws) => Ws = ws;
     }
@@ -946,7 +1049,9 @@ public class ImageRelayService : IDisposable {
             currentMode = kv.Value.Mode.ToString(),
             lastSendMs = (int)kv.Value.LastSendDuration.TotalMilliseconds,
             skipped = kv.Value.SkippedFrames,
-            failures = kv.Value.ConsecutiveFailures
+            failures = kv.Value.ConsecutiveFailures,
+            mbps = kv.Value.Link.BytesPerSecond is { } speed ? Math.Round(speed * 8 / 1e6, 1) : (double?)null,
+            stackFactor = kv.Value.Link.Factor
         });
     }
 }

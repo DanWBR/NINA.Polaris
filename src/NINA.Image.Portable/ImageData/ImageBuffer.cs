@@ -110,31 +110,52 @@ public class ImageBuffer : IImageBuffer {
     /// exactly sized, so it can stay pooled and be reused frame after frame.</para>
     /// </summary>
     public byte[] RentLz4Compressed(out int length) {
-        // PERF #365: rent the two scratch buffers (the ushort->byte copy
-        // and the LZ4 max-size target) from the shared ArrayPool instead
-        // of allocating them per frame.
+        // The codec reads the pixels in place: a byte copy of them was a second
+        // frame-sized buffer. The result comes from the shared ArrayPool
+        // (PERF #365) instead of being allocated per frame.
         int srcLen = _pixels.Length * 2;
         var pool = System.Buffers.ArrayPool<byte>.Shared;
-        var sourceBytes = pool.Rent(srcLen);
+        int maxLen = LZ4Codec.MaximumOutputSize(srcLen);
+        var compressed = pool.Rent(maxLen);
         try {
-            Buffer.BlockCopy(_pixels, 0, sourceBytes, 0, srcLen);
-            int maxLen = LZ4Codec.MaximumOutputSize(srcLen);
-            var compressed = pool.Rent(maxLen);
-            try {
-                // Rented arrays are oversized; slice to exact lengths so
-                // the codec compresses the right source span.
-                length = LZ4Codec.Encode(
-                    sourceBytes.AsSpan(0, srcLen),
-                    compressed.AsSpan(0, maxLen),
-                    LZ4Level.L00_FAST);
-            } catch {
-                pool.Return(compressed);
-                throw;
-            }
-            return compressed;   // ownership transfers to the caller
-        } finally {
-            pool.Return(sourceBytes);
+            var source = System.Runtime.InteropServices.MemoryMarshal.AsBytes(_pixels.AsSpan());
+            // Rented arrays are oversized; slice to the exact length.
+            length = Compresses(source, compressed)
+                ? LZ4Codec.Encode(source, compressed.AsSpan(0, maxLen), LZ4Level.L00_FAST)
+                : StoreAsLiterals(source, compressed);
+        } catch {
+            pool.Return(compressed);
+            throw;
         }
+        return compressed;   // ownership transfers to the caller
+    }
+
+    // The mean of many subs is noise down to the last bit, and LZ4 made a stack
+    // 0.4% LARGER while cutting it into millions of short runs, which took the
+    // browser ten times longer to put together than one long run. Samples from
+    // all over the frame tell; one that saves less than 5% goes out as it is.
+    private static bool Compresses(ReadOnlySpan<byte> source, byte[] scratch) {
+        const int sample = 16 * 1024, count = 16;
+        if (source.Length < 2 * count * sample) return true;
+        int total = 0;
+        for (int i = 0; i < count; i++) {
+            int at = (int)((long)source.Length * (2 * i + 1) / (2 * count + 1));
+            total += LZ4Codec.Encode(source.Slice(at, sample),
+                                     scratch.AsSpan(0, LZ4Codec.MaximumOutputSize(sample)), LZ4Level.L00_FAST);
+        }
+        return total < count * sample * 0.95;
+    }
+
+    // A valid LZ4 block with a single run of literals: a token, the length in
+    // steps of 255, the bytes.
+    private static int StoreAsLiterals(ReadOnlySpan<byte> source, byte[] dest) {
+        int at = 0, rest = source.Length - 15;
+        dest[at++] = 0xF0;
+        dest.AsSpan(at, rest / 255).Fill(255);
+        at += rest / 255;
+        dest[at++] = (byte)(rest % 255);
+        source.CopyTo(dest.AsSpan(at));
+        return at + source.Length;
     }
 
     /// <summary>
