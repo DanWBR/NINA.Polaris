@@ -3698,5 +3698,7 @@
   "On screen: {w}×{h}, limited by this device": true,
   "On screen: {w}×{h}, measuring the network speed": true,
   "The picture on screen has this size; the live stack has the size in brackets.": true,
-  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": true
+  "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": true,
+  "Motion": true,
+  "{n}″ per minute towards {pa}°": true
 }

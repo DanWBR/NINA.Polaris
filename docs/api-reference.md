@@ -187,6 +187,8 @@ how-to guides see the [user guide](user-guide/README.md).
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/sky/tonights-best?lat=&lon=&limit=` | Ranked list of DSOs / Moon / planets / comets observable during tonight's window |
+| GET | `/api/sky/comets/list` | Comets with their magnitude, speed, altitude and distance from where the mount points |
+| GET | `/api/sky/comets/position?name=` | Where a comet is now (J2000, from the site), its magnitude and its motion |
 | GET | `/api/sky/image?name=` | Resolve thumbnail URL for a celestial object (NASA Image Library → Wikipedia fallback, disk-cached 30 days) |
 | POST | `/api/sky/image/prefetch` | Walk the full DSO catalog + Moon + planets + comets and pull all thumbnails to disk for offline use |
 

@@ -82,6 +82,36 @@ are searchable by name ("Io", "Europa", "Ganymede", "Callisto", "Titan").
 This is the map only: **Center on body** and the night planner know the
 planets, not their moons.
 
+## Comets {#sec-comets}
+
+Search a comet by its designation ("C/2026 X2", "2P") or by its name
+("Encke"), or look in Tonight's Best under the **Comets** chip, which
+lists the ones brighter than magnitude 18 that are up tonight. The map
+draws them too. The card shows where the comet is now and how fast it
+moves, in arcseconds per minute, and **Slew & Center** calculates its
+position again before it moves the mount.
+
+The orbits come from NASA's Jet Propulsion Laboratory (the JPL Small-Body
+Database). When the host has internet, Polaris downloads them once a week:
+the comets that are within about 550 days of their perihelion (the point of
+the orbit closest to the Sun), including the ones discovered recently. The
+**Update** button in Tonight's Best does it right away, and it uses the
+internet of your phone or tablet if the host doesn't have any. Without
+internet at all, Polaris uses the list that came with it.
+
+An orbit changes with time, because the planets pull on the comet. Polaris
+calculates that pull from the date of each orbit until today, so a list
+that is some months old still points the telescope well. We compared the
+positions with JPL's own ephemeris for 31 December 2026: the difference
+was below 1 arcsecond for orbits of the last two years, and 14 arcseconds
+for one of 2015.
+
+The magnitude is only an estimate. Comets are often a magnitude or two
+brighter or dimmer than predicted.
+
+A target in a sequence keeps the coordinates it had when you added it. For
+a comet, add it shortly before you start.
+
 ## Offline deep-sky imagery (DSS)
 
 Real deep-sky imagery, the "I can actually see the nebula" background

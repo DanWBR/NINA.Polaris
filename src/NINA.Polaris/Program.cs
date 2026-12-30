@@ -1107,6 +1107,25 @@ contentTypes.Mappings[".eph"] = "application/octet-stream";
     });
 }
 
+// COMETS: the sky engine reads them from this one path, in the format of the
+// Minor Planet Center. It gets the set that the comet list and the search use,
+// so what they name is on the map. The bundled file of 2020 only answers when
+// that set is empty.
+{
+    var comets = app.Services.GetRequiredService<NINA.Polaris.Services.CometEphemerisService>();
+    app.Use(async (ctx, next) => {
+        if (!HttpMethods.IsGet(ctx.Request.Method)
+            || !string.Equals(ctx.Request.Path.Value, "/sky/data/skydata/CometEls.txt", StringComparison.Ordinal)
+            || comets.AllComets.Count == 0) {
+            await next();
+            return;
+        }
+        ctx.Response.Headers["Cache-Control"] = "no-cache";
+        ctx.Response.ContentType = "text/plain; charset=utf-8";
+        await ctx.Response.WriteAsync(comets.ToMpcFormat(DateTime.UtcNow));
+    });
+}
+
 // THUMBPACK: serve /sky/data/skydata/dso-thumbs/{slug}.jpg from the DOWNLOADED
 // pack (data dir) first, then the bundled CORE subset (wwwroot/dso-thumbs-core).
 // The full dso-thumbs/ dir is excluded from publish, so on a packaged install

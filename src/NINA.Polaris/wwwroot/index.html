@@ -11371,6 +11371,10 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                           x-text="formatDec(skyInfo.decDeg)"></span>
                                 </td>
                             </tr>
+                            <tr x-show="skyInfo.cometMotion">
+                                <td>Motion</td>
+                                <td x-text="skyInfo.cometMotion ? $t('{n}\u2033 per minute towards {pa}°', skyInfo.cometMotion) : ''"></td>
+                            </tr>
                             <tr x-show="skyInfo.types?.length">
                                 <td>Type</td>
                                 <td x-text="(skyInfo.types || []).join(', ')"></td>

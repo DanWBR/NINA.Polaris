@@ -73,7 +73,7 @@ public class CometElementsUpdaterTests {
         var schaumasse = list.Single(c => c.Name.Contains("Schaumasse"));
 
         // JD 2461049.06 is 2026-01-08.
-        Assert.That(schaumasse.Tperi, Is.EqualTo("2026-01-08"));
+        Assert.That(schaumasse.Tperi, Does.StartWith("2026-01-08T13:"));
     }
 
     [Test]
@@ -107,6 +107,19 @@ public class CometElementsUpdaterTests {
     /// payload — which is exactly how a non-finite number took the app's
     /// WebSocket down earlier in this cycle.
     /// </summary>
+    [Test]
+    public void NearPerihelion_CountsTheReturnsOfShortPeriodComets() {
+        const double now = 2461404.5;
+        // Encke, perihelion of October 2023 and a period of 3.3 years.
+        Assert.That(CometElementsUpdater.NearPerihelion(0.339, 0.8471, 2460240.07, now), Is.True);
+        // Half way round.
+        Assert.That(CometElementsUpdater.NearPerihelion(2.0, 0.5, now - 1461, now), Is.False);
+        // Halley: long period, long gone. And one that doesn't come back.
+        Assert.That(CometElementsUpdater.NearPerihelion(0.575, 0.968, 2446469.97, now), Is.False);
+        Assert.That(CometElementsUpdater.NearPerihelion(1.0, 1.0, now - 900, now), Is.False);
+        Assert.That(CometElementsUpdater.NearPerihelion(1.0, 1.0, now + 500, now), Is.True);
+    }
+
     [Test]
     public void SolveOrbit_AcrossEccentricities_IsAlwaysFinite(
             [Values(0.0, 0.5, 0.9679, 0.999, 0.9999, 1.0, 1.0004, 1.0032, 1.2, 3.0)] double e,

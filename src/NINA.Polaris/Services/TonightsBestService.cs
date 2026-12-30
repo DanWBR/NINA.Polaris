@@ -558,11 +558,12 @@ public class TonightsBestService {
             // the night). We track the best altitude AND remember the
             // closest-to-now position for the "current" RA/Dec.
             var nowUtc = DateTime.UtcNow;
-            var nowPos = _comets!.Compute(c, nowUtc);
-            // Don't gate on magnitude, every curated periodic comet is
-            // worth knowing about, and the score formula naturally pushes
-            // dim ones (mag 15+) to the bottom of the list. Users who
-            // care about brightness can read the magnitude on the card.
+            var site = new CometSite(lat, lng, 0);
+            var nowPos = _comets!.Compute(c, nowUtc, site);
+            // The score pushes the dim ones to the bottom of the list. Past
+            // magnitude 18 a comet is out of reach for a night with a small
+            // telescope, and there are hundreds of them.
+            if (!(nowPos.EstimatedMagnitude <= 18)) return;
 
             double peakAlt = -90, peakAz = 0;
             DateTime peakUtc = nightStart;
@@ -589,7 +590,7 @@ public class TonightsBestService {
                 Category:        "Comet",
                 Name:            c.Name,
                 CommonName:      null,
-                Type:            "Periodic comet",
+                Type:            "Comet",
                 RaHours:         nowPos.RaHours,
                 DecDeg:          nowPos.DecDeg,
                 Magnitude:       Math.Round(nowPos.EstimatedMagnitude, 2),

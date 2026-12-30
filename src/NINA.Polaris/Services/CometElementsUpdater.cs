@@ -37,6 +37,14 @@ public class CometElementsUpdater {
     // that is often a phone hotspot.
     private const int PerihelionWindowDays = 550;
 
+    // JPL gives a periodic comet the perihelion its orbit was fitted to, which
+    // can be one or more returns ago: Encke's was of 2023 when it was 40 days
+    // from the next one. So comets with a period below this come whatever their
+    // perihelion is, and the ones that aren't near a return are left out here.
+    // Their orbits have to be recent, or the return can't be told.
+    private const double ShortPeriodDays = 7305;
+    private const int OldestEpochDays = 7305;
+
     // Sanity ceiling only. Elliptic, parabolic and hyperbolic orbits are all
     // propagated (see CometEphemerisService.SolveOrbit), which matters because
     // 67 of the 118 comets in a live ±550-day window have e >= 0.98 and they
@@ -78,18 +86,22 @@ public class CometElementsUpdater {
         return parsed.Count;
     }
 
-    /// <summary>Build the SBDB query. The perihelion window is applied on JPL's
-    /// side, so the host downloads ~12 KB instead of the full ~1200-comet table
-    /// — this often runs over a phone hotspot. Verified against the live API:
-    /// a +/-550-day window returns 118 rows.</summary>
+    /// <summary>Build the SBDB query: comets with a perihelion in the window, and
+    /// the short-period ones. Read on 2026-12-30: 751 rows, about 130 KB, of
+    /// which some 360 are near a return.</summary>
     internal static string BuildQueryUrl(DateTime nowUtc) {
         // tp is a Julian Date in the SBDB, so the window is expressed in JD.
         var jdNow = ToJulianDate(nowUtc);
         var lo = (jdNow - PerihelionWindowDays).ToString("F4", CultureInfo.InvariantCulture);
         var hi = (jdNow + PerihelionWindowDays).ToString("F4", CultureInfo.InvariantCulture);
-        var cdata = "{\"AND\":[\"tp|GE|" + lo + "\",\"tp|LE|" + hi + "\"]}";
+        var cdata = "{\"OR\":[{\"AND\":[\"tp|GE|" + lo + "\",\"tp|LE|" + hi + "\"]},"
+                  + "{\"AND\":[\"per|LT|" + ShortPeriodDays.ToString("F0", CultureInfo.InvariantCulture)
+                  + "\",\"epoch|GE|" + (jdNow - OldestEpochDays).ToString("F0", CultureInfo.InvariantCulture) + "\"]}]}";
         return "https://ssd-api.jpl.nasa.gov/sbdb_query.api"
-             + "?fields=full_name,e,q,i,om,w,tp,M1,K1,H"
+             + "?fields=full_name,epoch,e,q,i,om,w,tp,M1,K1,H"
+             // Without this the angles come with 2 decimals (36 arcseconds) and
+             // the perihelion time with 2 (14 minutes).
+             + "&full-prec=true"
              + "&sb-kind=c"
              + "&sb-cdata=" + Uri.EscapeDataString(cdata);
     }
@@ -120,7 +132,7 @@ public class CometElementsUpdater {
         int Col(string name) => index.TryGetValue(name, out var i) ? i : -1;
         int iName = Col("full_name"), iE = Col("e"), iQ = Col("q"), iI = Col("i"),
             iOm = Col("om"), iW = Col("w"), iTp = Col("tp"), iM1 = Col("M1"),
-            iK1 = Col("K1"), iH = Col("H");
+            iK1 = Col("K1"), iH = Col("H"), iEpoch = Col("epoch");
         if (iName < 0 || iE < 0 || iQ < 0 || iI < 0 || iOm < 0 || iW < 0 || iTp < 0) return result;
 
         foreach (var row in dataEl.EnumerateArray()) {
@@ -139,23 +151,26 @@ public class CometElementsUpdater {
 
                 if (e.Value >= MaxEccentricity || e.Value < 0 || q.Value <= 0) { skipped++; continue; }
 
+                if (!NearPerihelion(q.Value, e.Value, tp.Value, ToJulianDate(nowUtc))) continue;
+
                 // M1/K1 are the cometary total-magnitude parameters; the
                 // ephemeris calls them H and n. Fall back to the asteroid-style
-                // H and the conventional n = 4 when a comet has no photometry.
+                // H and the conventional K1 = 10 when a comet has no photometry.
                 var h = D(iM1) ?? D(iH);
                 var n = D(iK1);
                 if (h is null) { skipped++; continue; }
 
                 result.Add(new CometElements {
                     Name = name!,
-                    Tperi = FromJulianDate(tp.Value).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    Tperi = CometOrbit.PerihelionText(tp.Value),
+                    Epoch = D(iEpoch),
                     Q = q.Value,
                     E = e.Value,
                     I = inc.Value,
                     OmegaNode = om.Value,
                     ArgPeriapsis = w.Value,
                     H = h.Value,
-                    N = n is > 0 and < 30 ? n.Value : 4.0
+                    N = n is > 0 and < 30 ? n.Value : 10.0
                 });
             } catch {
                 skipped++;
@@ -164,11 +179,20 @@ public class CometElementsUpdater {
         return result;
     }
 
+    // Within the window of the perihelion, or of the return closest to now. The
+    // planets move a return by weeks, so those get some margin.
+    internal static bool NearPerihelion(double q, double e, double tp, double now) {
+        if (Math.Abs(tp - now) <= PerihelionWindowDays + 10) return true;
+        if (e >= 1) return false;
+        double period = 365.25636 * Math.Pow(q / (1 - e), 1.5);
+        if (period > ShortPeriodDays) return false;
+        double fromReturn = (now - tp) - period * Math.Round((now - tp) / period);
+        return Math.Abs(fromReturn) <= PerihelionWindowDays + 90;
+    }
+
     private static double ToJulianDate(DateTime utc)
         => utc.ToOADate() + 2415018.5;
 
-    private static DateTime FromJulianDate(double jd)
-        => DateTime.SpecifyKind(DateTime.FromOADate(jd - 2415018.5), DateTimeKind.Utc);
 }
 
 /// <summary>
@@ -205,6 +229,10 @@ public class CometElementsRefreshWorker : BackgroundService {
 
         while (!stoppingToken.IsCancellationRequested) {
             var age = _comets.FetchedAtUtc is { } t ? DateTime.UtcNow - t : TimeSpan.MaxValue;
+            // A set from before the perihelion had its time of day puts a comet up
+            // to a day of motion off, so it isn't kept until it gets old.
+            if (_comets.AllComets.All(c => c.Epoch == null)) age = TimeSpan.MaxValue;
+            else _comets.BringToDate(DateTime.UtcNow);
             if (age >= MaxAge) {
                 try {
                     await _updater.RefreshAsync(stoppingToken);
