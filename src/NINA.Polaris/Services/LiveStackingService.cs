@@ -273,7 +273,12 @@ public class LiveStackingService {
     // signal, measured when the reference is taken.
     private double[]? _refBackground;
     private double _refNoise;
-    private double _refSignal;
+    private double _refExposure;
+    private double _refLocalNoise;
+    // Star signal of the first frame with each exposure. The brightest stars
+    // saturate in a long sub, so its signal says something about the sky only
+    // next to another sub of the same length.
+    private readonly Dictionary<double, double> _refSignals = new();
     // Per-pixel sum of weights, the mean's denominator while FrameWeighting is
     // on (_countBuffer stays the number of frames, for rejection + coverage).
     private float[]? _weightBuffer;
@@ -944,7 +949,8 @@ public class LiveStackingService {
             _lastAlignedFlipped = null;
             _refBackground = null;
             _refNoise = 0;
-            _refSignal = 0;
+            _refSignals.Clear();
+            _refExposure = 0;
             LastFrameWeight = 1;
             _scratchFrame = null;
             _scratchDetect = null;
@@ -1553,17 +1559,33 @@ public class LiveStackingService {
                 // Background + noise on the unwarped frame (the warp's empty
                 // border would bias them).
                 LiveStackFrameNorm.Stats? nst = null;
-                if (BackgroundNormalization || FrameWeighting) {
+                double seconds = imageData.MetaData?.Exposure?.ExposureTime ?? 0;
+                if (isReference) _refExposure = seconds;
+                double scale = LiveStackFrameNorm.ExposureScale(_refExposure, seconds);
+                // Scaling multiplies the camera's offset and the sky too, so a
+                // frame with another exposure always has its background matched.
+                if (BackgroundNormalization || FrameWeighting || isReference || scale != 1) {
                     bool cfaMono = props.BayerPattern != BayerPatternEnum.None
                                    && props.BayerPattern != BayerPatternEnum.Auto;
                     nst = _colorActive ? LiveStackFrameNorm.ForCfa(data, _width, _height, _bayerPattern)
                                        : LiveStackFrameNorm.ForMosaic(data, _width, _height, cfaMono);
                 }
-                double w = NoteFrameStats(nst, stars, isReference);
+                // Two exposures are compared by their local noise, see LocalNoise.
+                double local = 0;
+                if (isReference || scale != 1) {
+                    bool mosaic = props.BayerPattern != BayerPatternEnum.None && props.BayerPattern != BayerPatternEnum.Auto;
+                    local = LiveStackFrameNorm.LocalNoise(data, _width, _height, mosaic || _colorActive ? 2 : 1);
+                    if (isReference) _refLocalNoise = local;
+                }
+                double w = NoteFrameStats(nst, stars, isReference, scale, local);
                 double[]? offsets = null;
-                if (BackgroundNormalization && nst != null && !isReference
-                        && _refBackground is { } rb && rb.Length == nst.Background.Length)
-                    offsets = nst.Background.Select((v, k) => v - rb[k]).ToArray();
+                LiveStackStrips.ExposureChange? change = null;
+                if ((BackgroundNormalization || scale != 1) && nst != null && !isReference
+                        && _refBackground is { } rb && rb.Length == nst.Background.Length) {
+                    offsets = nst.Background.Select((v, k) => v * scale - rb[k]).ToArray();
+                    if (scale != 1)
+                        change = new(scale, scale < 1 ? LiveStackFrameNorm.SaturationLevel(props.BitDepth) : 0);
+                }
 
                 var frame = data;
                 var map = usedWarp != null ? FrameWarp.From(usedWarp)
@@ -1582,7 +1604,7 @@ public class LiveStackingService {
                     _weightBuffer != null ? (float)w : 1f,
                     SigmaRejection ? new LiveStackStrips.Rejection(SigmaMinFrames, SigmaKappa) : null,
                     new LiveStackStrips.Accumulators(_stackBuffer, _stackR, _stackG, _stackB,
-                        _countBuffer!, _weightBuffer, _m2Buffer));
+                        _countBuffer!, _weightBuffer, _m2Buffer), change);
 
                 _frameCount++;
                 AlignmentFailuresInARow = 0;
@@ -1990,26 +2012,29 @@ public class LiveStackingService {
     /// <summary>Record the reference's background, noise and star signal on
     /// the reference frame, and return this frame's weight (1 for the
     /// reference, or with weighting off). Callers hold _lock.</summary>
-    private double NoteFrameStats(LiveStackFrameNorm.Stats? st, List<DetectedStar> stars, bool isReference) {
+    private double NoteFrameStats(LiveStackFrameNorm.Stats? st, List<DetectedStar> stars, bool isReference, double scale, double localNoise) {
         double signal = FrameWeighting ? LiveStackFrameNorm.StarSignal(stars) : 0;
         if (isReference || _refBackground == null) {
             if (st != null) {
                 _refBackground = st.Background;
                 _refNoise = st.Noise;
             }
-            _refSignal = signal;
+            _refSignals.Clear();
+            _refSignals[scale] = signal;
             LastFrameWeight = 1;
             return 1;
         }
-        double w = FrameWeighting && st != null
-            ? LiveStackFrameNorm.Weight(_refNoise, st.Noise, _refSignal, signal) : 1;
+        if (!_refSignals.TryGetValue(scale, out double refSignal) || refSignal <= 0) _refSignals[scale] = refSignal = signal;
+        double w = !FrameWeighting || st == null ? 1
+            : scale == 1 ? LiveStackFrameNorm.Weight(_refNoise, st.Noise, refSignal, signal)
+            : LiveStackFrameNorm.Weight(_refLocalNoise, localNoise * scale, refSignal, signal, scale);
         LastFrameWeight = w;
         if (st != null && (w < 0.5 || _logger.IsEnabled(LogLevel.Debug))) {
-            var shift = string.Join("/", st.Background.Select((v, k) => (v - _refBackground[k]).ToString("F0")));
+            var shift = string.Join("/", st.Background.Select((v, k) => (v * scale - _refBackground[k]).ToString("F0")));
             if (w < 0.5)
                 _logger.LogInformation(
                     "Live stack: frame {N} weighted {W:F2} (noise {Noise:F1} vs {RefNoise:F1}, background shift {Shift})",
-                    _frameCount + 1, w, st.Noise, _refNoise, shift);
+                    _frameCount + 1, w, st.Noise * scale, _refNoise, shift);
             else
                 _logger.LogDebug("Live stack: frame {N} weight {W:F2}, background shift {Shift}",
                     _frameCount + 1, w, shift);
