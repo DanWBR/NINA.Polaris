@@ -124,68 +124,63 @@ Navigate to a folder + click ⭐ → `profile.ImageOutputDir` updates
 and the frame library re-indexes against the new root. Canonical way
 to switch storage targets between sessions.
 
-## Stack sub-tab
+## Stacking sub-tab
 
-The Stack sub-tab is where you turn a pile of lights / darks / flats
+The Stacking sub-tab is where you turn a pile of lights / darks / flats
 / biases into a clean integrated master.
 
-### Slot model
+### Frame tabs
 
-Four slot cards on top: **Lights**, **Darks**, **Flats**, **Biases**.
-Each card shows the count plus the filenames already added, with a
-small "x" to remove individual entries and a "Clear" button to empty
-the slot.
+There is a tab for each kind of frame, with its number of files:
+**Lights**, **Biases**, **Darks**, **Flats**. A fifth one, **Process**, runs
+the job.
 
-Workflow:
+1. In a frame tab, press **＋ Add frames…** and pick the files, or select
+   them in the browser first (Ctrl-click / Shift-click) and press **From
+   browser**
+2. Repeat for the biases, darks and flats you have. Only the lights are
+   required
+3. Remove a file with the "×" next to it, or empty the tab with **Clear**
 
-1. Navigate in the browser to a folder of lights
-2. Multi-select the lights you want (Ctrl-click / Shift-click)
-3. Click **+ Add to Lights** on the Lights slot card
-4. The selected paths get pushed into the slot (deduped) and the
-   browser selection clears
-5. Repeat for darks, flats, biases by browsing to those folders
+The lists survive page refresh and server restart (persisted to
+localStorage). Use **Clear all** when starting a new project.
 
-Slots survive page refresh and server restart (persisted to
-localStorage). Use **Clear all slots** when starting a new project.
+Stacking operates on **paths**, not on database IDs. You don't need the
+files to be indexed in the frame library before you can stack them.
 
-The Stack pipeline operates on **paths**, not on database IDs. You
-don't need the files to be indexed in the frame library before you
-can stack them -- pick them in the browser and the actions just
-work.
+### Process
 
-### Actions
+**Run** builds the masters, calibrates the lights, can drop the weak subs,
+and integrates. The settings are the integration method, drizzle, the
+percentage of lights to keep, and a working folder.
 
-Once you've populated the relevant slots, the buttons below run the
-corresponding pipeline:
+Under **Advanced (per-stage)**, each stage has its own button:
 
-| Button | Slot it consumes | What it does |
+| Button | Uses | What it does |
 |---|---|---|
-| **Master Dark** | Darks | Sigma-clipped mean of N darks per (exposure, gain) group |
-| **Master Flat** | Flats | Sigma-clipped mean of N flats per (filter, gain) group |
-| **Master Bias** | Biases | Sigma-clipped mean of N biases per (gain) group |
-| **Calibrate** | Lights + nearest masters | Subtracts dark, divides flat, optionally subtracts bias for each light |
-| **Integrate** | Lights (typically calibrated) | Aligns and stacks via average / median / sigma-clipped average |
-| **Combine** | Lights grouped by filter | RGB or LRGB channel combination; prompts for the assignment |
-| **Color Calibrate** | First light in slot | Background neutralization on the integrated master |
-| **Siril** | Lights + optional darks/flats | Delegates to a Siril script if installed |
+| **Master Dark / Flat / Bias** | That tab, two files or more | Combines all of them into one master (mean, median or sigma-clipped mean) |
+| **Calibrate Lights** | Lights + masters from the library | Subtracts the dark or the bias, divides by the flat |
+| **Grade frames** | Lights | Ranks them by stars, HFR and shape, so you can drop the weak ones |
+| **Integrate** | Lights (typically calibrated) | Aligns and stacks via mean / median / sigma-clipped mean |
+| **Stack with Siril** | Lights + optional darks/flats/biases | Delegates to a Siril script if installed |
+| **Combine channels** | One master per filter, in Lights | RGB, LRGB or narrowband palettes |
+| **Color Cal (PCC)**, **SPCC** | First file in Lights | Color calibration of the integrated master |
 
-Each action runs as a background job. Progress shows below the
-toolbar ("Master in progress... 3/10 darks processed"). When the
+Each action runs as a background job and shows its progress. When the
 job finishes you get a toast with the output path; click it to jump
 to the file in the browser.
 
 ### Tips
 
-- **Auto-match for Calibrate**: if you populated the Lights slot but
-  not the master-dark/flat/bias slots, Calibrate will look for the
-  nearest match in the frame library (same exposure / gain / filter
-  / temperature window). To force specific masters, add them to the
-  Master Dark / Flat / Bias slots manually.
+- **Masters for Calibrate Lights**: Polaris looks in the frame library for
+  the matching ones (dark by camera, exposure and gain; flat by camera,
+  filter and gain; bias by camera and gain). To use a specific master, put
+  it alone in its tab and use **Run**.
 - **Integration order**: master darks/flats/biases first, then
   calibrate, then integrate. The buttons are independent -- you can
   re-run Integrate on the same lights with a different method
   without re-calibrating.
-- **Channel Combine** opens a small prompt asking which slot path
+- **Combine channels** opens a small prompt asking which file
   maps to R, G, B (and L for LRGB). Variable assignment is one path
   per channel.
 
@@ -274,9 +269,9 @@ not frames of a night, and are left out.
 
 ## Common pitfalls
 
-**Slot has paths but Action says "no files"**: the files were
-deleted or moved on disk after you added them to the slot. Click
-the "x" next to each missing entry, or **Clear all slots** and
+**A tab has files but the action says "no files"**: the files were
+deleted or moved on disk after you added them. Click
+the "×" next to each missing entry, or **Clear all** and
 re-add.
 
 **FITS metadata toggle adds blank columns**: those files aren't in
