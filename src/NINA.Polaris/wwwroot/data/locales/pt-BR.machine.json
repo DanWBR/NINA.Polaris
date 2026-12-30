@@ -3699,6 +3699,16 @@
   "On screen: {w}×{h}, measuring the network speed": true,
   "The picture on screen has this size; the live stack has the size in brackets.": true,
   "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": true,
+  "Stack on": true,
+  "The stars": true,
   "Motion": true,
-  "{n}″ per minute towards {pa}°": true
+  "{n}″ per minute towards {pa}°": true,
+  "This applies from the next stack Reset": true,
+  "The comet was not set": true,
+  "Magnitude {m}, moving {n}″ per minute": true,
+  "Waiting for a plate solve to follow {name}": true,
+  "Following {name}: it moved {px} px since the first frame": true,
+  "The plate solve failed, so this stack is on the stars": true,
+  "{name} is not in this field, so this stack is on the stars": true,
+  "{name} is in this field": true
 }

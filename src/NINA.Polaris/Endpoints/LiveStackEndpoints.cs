@@ -474,6 +474,13 @@ public static class LiveStackEndpoints {
             return Results.Ok(new { saved = true, seconds = secs });
         });
 
+        // Stack on a comet instead of the stars. Takes effect on a new stack.
+        group.MapGet("/comet", (LiveStackingService stack) => Results.Ok(stack.Comet?.Status));
+        group.MapPut("/comet", (CometStackRequest req, LiveStackingService stack) =>
+            stack.Comet?.Select(req.Name) == true
+                ? Results.Ok(stack.Comet.Status)
+                : Results.NotFound(new { error = "Comet not found" }));
+
         // End actions for a LIVE session (duration limit or target SNR reached).
         // Saved on the active rig; LiveStackEndService reads them when it fires.
         group.MapGet("/end-actions", (ProfileService profiles) =>
@@ -547,6 +554,7 @@ public static class LiveStackEndpoints {
     /// <summary>Body of PUT /api/livestack/save-frames. Mirrors the
     /// LIVE tab checkbox.</summary>
     public record SaveFramesRequest(bool Enabled);
+    public record CometStackRequest(string? Name);
 
     /// <summary>Body of PUT /api/livestack/color. Mirrors the LIVE tab
     /// colour-stacking checkbox.</summary>

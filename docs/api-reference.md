@@ -229,6 +229,7 @@ export.
 | POST | `/api/livestack/stop` | Stop live stacking |
 | POST | `/api/livestack/reset` | Reset stack buffer |
 | GET | `/api/livestack/status` | Stack frame count and state |
+| GET / PUT | `/api/livestack/comet` | What the live stack follows: `{ "name": "C/2026 X2" }`, or an empty name for the stars |
 
 ### Simple Sequence (flat list)
 

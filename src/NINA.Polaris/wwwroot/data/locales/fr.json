@@ -5848,5 +5848,15 @@
   "On screen: {w}×{h}, measuring the network speed": "À l'écran : {w}×{h}, mesure de la vitesse du réseau",
   "The picture on screen has this size; the live stack has the size in brackets.": "L'image à l'écran a cette taille ; l'empilement en direct a la taille entre parenthèses.",
   "How sharp the picture on screen can get when you zoom in. Higher uses more graphics memory on the device you are using. For a colour live stack this is a limit: Polaris measures your network and sends the largest picture that arrives in time, up to this size. Your saved images are always full quality.": "Netteté que l'image à l'écran peut atteindre quand vous zoomez. Une valeur plus élevée utilise plus de mémoire graphique sur l'appareil que vous utilisez. Pour un empilement en direct en couleur, c'est une limite : Polaris mesure votre réseau et envoie la plus grande image qui arrive à temps, jusqu'à cette taille. Les images enregistrées sont toujours en pleine qualité.",
-  "{n}″ per minute towards {pa}°": "{n}″ par minute, vers {pa}°"
+  "Stack on": "Empiler sur",
+  "The stars": "Les étoiles",
+  "{n}″ per minute towards {pa}°": "{n}″ par minute, vers {pa}°",
+  "This applies from the next stack Reset": "Cela s'applique à partir du prochain Reset de l'empilement",
+  "The comet was not set": "La comète n'a pas été définie",
+  "Magnitude {m}, moving {n}″ per minute": "Magnitude {m}, se déplace de {n}″ par minute",
+  "Waiting for a plate solve to follow {name}": "En attente d'une résolution astrométrique pour suivre {name}",
+  "Following {name}: it moved {px} px since the first frame": "Suivi de {name} : elle s'est déplacée de {px} px depuis la première image",
+  "The plate solve failed, so this stack is on the stars": "La résolution astrométrique a échoué, cet empilement est donc sur les étoiles",
+  "{name} is not in this field, so this stack is on the stars": "{name} n'est pas dans ce champ, cet empilement est donc sur les étoiles",
+  "{name} is in this field": "{name} est dans ce champ"
 }

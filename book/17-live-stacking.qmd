@@ -164,6 +164,44 @@ There is no mono/colour toggle; the stacker debayers each frame
 (converts the sensor's raw colour-filter mosaic into a full-colour
 image) and integrates in colour by default.
 
+## Stacking on a comet {#sec-comet-stacking}
+
+A comet moves against the stars, so a stack aligned on the stars turns it
+into a streak. With **Stack on**, in the sidebar, you choose what stays in
+place: **The stars**, which is the default, or a comet.
+
+1. Point the telescope at the comet (see @sec-comets).
+2. In LIVE, open **Stack on** and pick it. The comets within 3 degrees of
+   where the mount points come first, then the ones above the horizon,
+   brightest first. The line below shows the estimated magnitude of the
+   one you picked and its speed in arcseconds per minute.
+3. Start the stack. If one is already running, your choice applies from
+   the next **Reset**.
+
+Polaris still aligns every frame on the stars, because they are many and
+sharp. Then it moves the frame by the distance that the comet travelled
+since the first one, which it calculates from the comet's orbit. The
+comet's nucleus stays sharp and the stars become trails. Outlier
+rejection removes part of the trails when the comet is fast.
+
+To turn that distance into pixels, Polaris needs one plate solve, normally
+of the first frame, so a plate solver has to be installed. The line under
+**Stack on** says what is going on:
+
+- **Following**, with how many pixels the comet has moved so far.
+- **Waiting for a plate solve:** the first frame couldn't be solved, and
+  Polaris tries again with the next ones. The frames that fail are left
+  out of the stack.
+- If three frames can't be solved, or the comet isn't in the field, the
+  stack goes on with the stars.
+
+The mount still follows the stars, so the comet moves slowly out of the
+centre, and it also moves a little during each frame: at 2 arcseconds per
+minute, a 60-second sub smears it by 2 arcseconds. For a fast comet, use
+shorter exposures.
+
+The subs on disk don't change with this setting.
+
 ## Stacking resolution and memory {#sec-stacking-resolution}
 
 Live stacking is the most memory-hungry thing Polaris does, because the
