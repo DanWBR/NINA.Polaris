@@ -3305,6 +3305,11 @@ function ninaApp() {
         milkyWay: { loading: false, error: '', data: null, lastFetched: null },
         // SKY > ISS: visible passes, and transits within travelKm of the site.
         iss: { loading: false, error: '', data: null, travelKm: 50 },
+        // The last recording of the ISS that was scheduled (status stream), and
+        // the dialog that schedules one.
+        issCapture: null,
+        issRec: { open: false, item: null, transit: false, plan: null, error: '', busy: false, move: true, filter: false,
+                  exposureMs: 1, gain: null, binning: 1, bitDepth: 8, marginSec: 10 },
         // Studio media viewer: plays an animated GIF (<img>) or a video (<video>).
         mediaViewer: { open: false, url: '', kind: '', name: '' },
         // FILES-tab plate solve state (mirrors previewSolve* from
@@ -33196,6 +33201,113 @@ function ninaApp() {
             }
             return parts.length ? this._t('With this rig, standing still: {what}', { what: parts.join(', ') }) : '';
         },
+        // ---- Recording one of them ----
+        _issRecBody() {
+            const r = this.issRec, x = r.item;
+            return {
+                kind: r.transit ? 'transit' : 'pass', utc: r.transit ? x.utc : x.highest.utc, body: r.transit ? x.body : null,
+                moveMount: r.move, exposure: Math.max(0.000001, (Number(r.exposureMs) || 1) / 1000),
+                gain: Number.isFinite(parseInt(r.gain)) ? parseInt(r.gain) : null, binning: Number(r.binning) || 1,
+                bitDepth: Number(r.bitDepth) || 8, marginSec: Number(r.marginSec) || 10, solarFilter: r.filter
+            };
+        },
+        async issRecOpen(item, transit) {
+            Object.assign(this.issRec, { open: true, item, transit, plan: null, error: '', busy: false, filter: false,
+                move: !(transit && item.body === 'Sun') });
+            const p = await this.issRecPlan();
+            if (!p) return;
+            // By day, or for the Sun, the operator points.
+            if (!p.canMove && this.issRec.move) { this.issRec.move = false; await this.issRecPlan(); }
+            // The longest exposure in which the station moves by one pixel.
+            let ms = p.pixelScale ? p.pixelScale / (item.speedDegPerSec * 3600) * 1000 : 1;
+            ms = Math.max(ms, (p.minExposureSec || 0) * 1000);
+            this.issRec.exposureMs = Number(ms.toPrecision(2));
+            this.issRec.gain = p.gain ?? this.video.gain;
+        },
+        async issRecPlan() {
+            const seq = this._issRecSeq = (this._issRecSeq || 0) + 1;
+            this.issRec.error = '';
+            try {
+                const p = await this.apiPostJson('/api/sky/satellites/iss/capture/plan', this._issRecBody());
+                if (seq === this._issRecSeq) this.issRec.plan = p;
+                return p;
+            } catch (e) {
+                if (seq === this._issRecSeq) { this.issRec.plan = null; this.issRec.error = this._issRecWhy(e); }
+                return null;
+            }
+        },
+        _issRecWhy(e) {
+            try {
+                const b = JSON.parse(e.body || '{}');
+                if (b.error) return this._t(b.error) + (b.detail ? ' (' + this._t(b.detail) + ')' : '');
+            } catch { /* not ours */ }
+            return e?.message || this._t('It did not work');
+        },
+        issRecCaution(c) {
+            return c === 'horizon' ? this._t('Your horizon line covers this part of the sky.')
+                : c === 'orbit' ? this._t('The orbit is more than three days old. Press Update in the list first.')
+                : c === 'meridian' ? this._t('It is near the meridian, so the mount may turn around to get there. Check that the cables have room.')
+                : c;
+        },
+        issRecCan() {
+            const r = this.issRec;
+            return !r.busy && !!r.plan && !r.plan.problem && Number(r.exposureMs) > 0
+                && (r.filter || !(r.transit && r.item?.body === 'Sun'));
+        },
+        async issRecSchedule() {
+            const r = this.issRec;
+            r.busy = true; r.error = '';
+            const post = b => this.apiPostJson('/api/sky/satellites/iss/capture', b);
+            try {
+                const body = this._issRecBody();
+                try { this.issCapture = await post(body); }
+                catch (e) {
+                    if (e?.status !== 409) throw e;
+                    let info = {};
+                    try { info = JSON.parse(e.body || '{}'); } catch { /* ignore */ }
+                    const ok = await this._confirmAsync((info.reason || '') + '\n\n'
+                        + this._t('With a wrong clock or location, the mount can swing the wrong way. Schedule it anyway?'),
+                        { title: this._t('Mount time/location'), okLabel: this._t('Schedule anyway'), cancelLabel: this._t('Cancel'), danger: true });
+                    if (!ok) return;
+                    this.issCapture = await post({ ...body, force: true });
+                }
+                r.open = false;
+                this.toast(this._t('ISS recording scheduled'), 'ok');
+            } catch (e) { r.error = this._issRecWhy(e); }
+            finally { r.busy = false; }
+        },
+        async issRecCancel() {
+            try {
+                // Stopping a video closes the file first.
+                this.issCapture = await this.apiPostJson('/api/sky/satellites/iss/capture/cancel', {}, { timeout: 60000 });
+            } catch (e) { this.toastFail(this._t('Stop failed'), e); }
+        },
+        issIsScheduled(utc) {
+            return !!this.issCapture?.active && Math.abs(new Date(this.issCapture.eventUtc) - new Date(utc)) < 1000;
+        },
+        issCaptureTitle() {
+            const c = this.issCapture;
+            if (!c) return '';
+            const t = { waiting: 'Recording scheduled', pointing: 'Moving the mount and checking the field',
+                ready: 'In position, starting the camera', recording: 'Recording', done: 'Recording saved',
+                failed: 'The recording didn\'t work', cancelled: 'Recording canceled' }[c.state];
+            return t ? this._t(t) : '';
+        },
+        issCaptureLines() {
+            const c = this.issCapture, out = [];
+            if (!c) return out;
+            const what = c.kind === 'transit' ? this._t(c.body === 'Sun' ? 'In front of the Sun' : 'In front of the Moon') : this._t('Pass');
+            out.push(what + ' · ' + this.issDay(c.aimUtc) + ' ' + this.issTime(c.aimUtc) + ' · ' + this.issWhere(c));
+            if (c.active) out.push((c.moveMount ? this._t('The mount moves at {time}.', { time: this.issTime(c.pointUtc) }) + ' ' : '')
+                + this._t('Recording from {a} to {b}.', { a: this.issTime(c.startUtc), b: this.issTime(c.stopUtc) }));
+            if (c.path) {
+                out.push(this._t('{file}: {n} frames, {d} dropped. The ISS should be near frame {m}.',
+                    { file: String(c.path).split(/[\\/]/).pop(), n: c.frames, d: c.dropped, m: c.middleFrame }));
+            }
+            if (c.error) out.push(this._t(c.error) + (c.detail ? ' (' + this._t(c.detail) + ')' : ''));
+            for (const w of c.warnings || []) out.push(this._t(w));
+            return out;
+        },
         issMapUrl(t) {
             const lat = t.centerLatitude.toFixed(5), lon = t.centerLongitude.toFixed(5);
             return 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=12/' + lat + '/' + lon;
@@ -55808,6 +55920,7 @@ function ninaApp() {
             // instantly to a Stop initiated from another tab.
             if (msg.keepCentered) this.keepCentered = msg.keepCentered;
             if (msg.videoRecording) this.videoRecording = msg.videoRecording;
+            if (msg.issCapture !== undefined) this.issCapture = msg.issCapture;
             if (msg.videoStack !== undefined) {
                 const vs = msg.videoStack;
                 if (vs && vs.done && vs.id === this.video.dismissedStackId) {

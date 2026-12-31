@@ -192,6 +192,7 @@ hostActivity.busy
 hostActivity.equipmentAgeMs
 hostActivity.equipmentRefreshMs
 hostActivity.equipmentStalled
+issCapture
 keepCentered
 keepCentered.lastCorrectionMs
 keepCentered.lastOffsetPx

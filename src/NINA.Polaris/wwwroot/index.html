@@ -47,7 +47,7 @@
     <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261201-nudgerepeat">
     <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261231-iss">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
-    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261231-iss">
+    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261231-issrec2">
     <link rel="stylesheet" href="/css/parts/07-guide-editor.css?v=20261119-pmfiles">
     <link rel="stylesheet" href="/css/parts/08-plan-misc.css?v=20261229-rigdrivers">
     <link rel="stylesheet" href="/css/parts/09-mobile.css?v=20260801-hscroll">
@@ -12702,6 +12702,17 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                     <span x-text="$t('The orbit loses accuracy within days, so update it and check the time again on the day.')"></span>
                 </div>
 
+                <template x-if="issCaptureTitle()">
+                    <div class="iss-item iss-capture" :class="'iss-capture--' + issCapture.state">
+                        <div class="iss-what">
+                            <strong x-text="issCaptureTitle()"></strong>
+                            <template x-for="(line, i) in issCaptureLines()" :key="i"><div x-text="line"></div></template>
+                        </div>
+                        <button class="btn btn-sm iss-rec" x-show="issCapture.active" @click="issRecCancel()"
+                                x-text="issCapture.state === 'waiting' ? $t('Cancel') : $t('Stop')"></button>
+                    </div>
+                </template>
+
                 <template x-if="iss.data?.passes">
                     <div class="iss-lists">
                         <div class="iss-title">
@@ -12739,6 +12750,11 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                         <a :href="issMapUrl(t)" target="_blank" rel="noopener" x-text="$t('Open map')"></a>
                                     </div>
                                 </div>
+                                <template x-if="t.visible">
+                                    <button class="btn btn-sm iss-rec" @click="issRecOpen(t, true)"
+                                            :disabled="issCapture?.active" :class="{ 'btn-primary': issIsScheduled(t.utc) }"
+                                            x-text="issIsScheduled(t.utc) ? $t('Scheduled') : $t('Record...')"></button>
+                                </template>
                             </div>
                         </template>
                         <div class="muted" x-show="!iss.data.transits.length"
@@ -12760,6 +12776,9 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                     <div class="muted" x-text="issSky({ rangeKm: p.highest.rangeKm, speedDegPerSec: p.speedDegPerSec, sizeArcsec: p.sizeArcsec })"></div>
                                     <div class="muted" x-show="issRig(p)" x-text="issRig(p)"></div>
                                 </div>
+                                <button class="btn btn-sm iss-rec" @click="issRecOpen(p, false)"
+                                        :disabled="issCapture?.active" :class="{ 'btn-primary': issIsScheduled(p.highest.utc) }"
+                                        x-text="issIsScheduled(p.highest.utc) ? $t('Scheduled') : $t('Record...')"></button>
                             </div>
                         </template>
                         <div class="muted" x-show="!iss.data.passes.length"
@@ -25507,6 +25526,66 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "polaris-root" \
 
     <!-- PLAN: host-shutdown risk confirmation -->
     <!-- Violet halo (ED doublet out-of-focus pedestal) run modal -->
+    <!-- SKY > ISS: schedule the recording of a pass or a transit -->
+    <div class="modal-overlay" x-show="issRec.open" x-cloak
+         @click.self="if(!issRec.busy) issRec.open=false"
+         @keydown.escape.window="if(!issRec.busy) issRec.open=false">
+        <div class="modal-card iss-rec-card">
+            <div class="modal-head">
+                <span class="modal-icon">🛰</span>
+                <h3 x-text="$t('Record the ISS')"></h3>
+            </div>
+            <template x-if="issRec.open && issRec.item">
+                <div class="iss-rec-body">
+                    <div x-show="issRec.plan">
+                        <strong x-text="issRec.plan ? issDay(issRec.plan.aimUtc) + ' ' + issTime(issRec.plan.aimUtc) + ' · ' + issWhere(issRec.plan) : ''"></strong>
+                        <div x-text="issRec.plan ? (issRec.move ? $t('The mount moves at {time}.', { time: issTime(issRec.plan.pointUtc) }) + ' ' : '')
+                            + $t('Recording from {a} to {b}.', { a: issTime(issRec.plan.startUtc), b: issTime(issRec.plan.stopUtc) }) : ''"></div>
+                    </div>
+
+                    <label class="iss-check" x-show="issRec.plan?.canMove">
+                        <input type="checkbox" x-model="issRec.move" @change="issRecPlan()">
+                        <span x-text="issRec.transit ? $t('Point the mount at the Moon and follow it') : $t('Point the mount and hold it still')"></span>
+                    </label>
+                    <div class="iss-rec-note" x-show="!issRec.move" x-text="issRec.transit
+                        ? $t('Point the telescope yourself before that time, and leave the mount tracking. Polaris only records.')
+                        : $t('Point the telescope there yourself before that time, and turn the tracking off. Polaris only records.')"></div>
+                    <template x-if="issRec.transit && issRec.item.body === 'Sun'">
+                        <label class="iss-check">
+                            <input type="checkbox" x-model="issRec.filter">
+                            <span x-text="$t('The solar filter is in front of the telescope')"></span>
+                        </label>
+                    </template>
+
+                    <div class="iss-rec-fields">
+                        <label for="issRecExp" x-text="$t('Exposure (ms)')"></label>
+                        <input id="issRecExp" type="number" min="0.001" step="any" x-model.number="issRec.exposureMs">
+                        <label for="issRecGain" x-text="$t('Gain')"></label>
+                        <input id="issRecGain" type="number" min="0" step="1" x-model.number="issRec.gain">
+                        <label for="issRecBin" x-text="$t('Binning')"></label>
+                        <select id="issRecBin" x-model.number="issRec.binning">
+                            <option value="1">1x1</option><option value="2">2x2</option>
+                        </select>
+                        <label for="issRecBits" x-text="$t('Bits per sample')"></label>
+                        <select id="issRecBits" x-model.number="issRec.bitDepth">
+                            <option value="8">8</option><option value="16">16</option>
+                        </select>
+                        <label for="issRecMargin" x-text="$t('Extra time before and after (s)')"></label>
+                        <input id="issRecMargin" type="number" min="3" max="60" step="1" x-model.number="issRec.marginSec" @change="issRecPlan()">
+                    </div>
+
+                    <div class="iss-rec-note" x-text="$t('Focus the telescope before, and leave the camera and the mount free until the end. If Polaris restarts, schedule it again.')"></div>
+                    <template x-for="c in issRec.plan?.cautions || []" :key="c"><div class="iss-rec-caution" x-text="issRecCaution(c)"></div></template>
+                    <div class="iss-rec-error" x-show="issRec.error || issRec.plan?.problem" x-text="issRec.error || $t(issRec.plan?.problem || '')"></div>
+                </div>
+            </template>
+            <div class="modal-actions">
+                <button class="btn btn-sm" :disabled="issRec.busy" @click="issRec.open=false" x-text="$t('Cancel')"></button>
+                <button class="btn btn-sm btn-primary" :disabled="!issRecCan()" @click="issRecSchedule()" x-text="$t('Schedule')"></button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal-overlay" x-show="violetHalo.modalOpen" x-cloak
          @click.self="if(!violetHalo.busy) violetHalo.modalOpen=false"
          @keydown.escape.window="if(!violetHalo.busy) violetHalo.modalOpen=false">

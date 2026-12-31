@@ -202,7 +202,7 @@ public class SolarSystemCenterService {
     /// J2000 to match the catalog/solver epoch the slew-and-center pipeline runs
     /// in, so the offset solve is self-consistent and the final GoTo coordinates
     /// line up with what a plate solve would report.</summary>
-    private static (double ra, double dec) ComputeApparent(Body body, Observer observer, DateTime utc) {
+    internal static (double ra, double dec) ComputeApparent(Body body, Observer observer, DateTime utc) {
         var time = new AstroTime(utc);
         var eq = Astronomy.Equator(body, time, observer, EquatorEpoch.J2000, Aberration.Corrected);
         return (eq.ra, eq.dec);

@@ -20,7 +20,7 @@ namespace NINA.Polaris.WebSocket.Status;
 /// <summary>
 /// Everything that opens the shutter, plus the cooler ramp that gates it.
 ///
-/// Blocks owned: capture, liveCapture, auxCapture, cooling, videoRecording, videoStack, slewPreview.
+/// Blocks owned: capture, liveCapture, auxCapture, cooling, videoRecording, videoStack, slewPreview, issCapture.
 /// </summary>
 public sealed class CaptureStatusContributor : IStatusContributor {
     private readonly AuxCaptureService _auxCapture;
@@ -38,8 +38,10 @@ public sealed class CaptureStatusContributor : IStatusContributor {
     // touches a device property: those are blocking SDK calls and belong on the
     // snapshot thread (see EquipmentStatusContributor).
     private readonly EquipmentManager _equip;
+    private readonly NINA.Polaris.Services.Sky.IssCaptureService _iss;
 
-    public CaptureStatusContributor(AuxCaptureService auxCapture, CaptureProgressService captureProgress, CoolingRampService coolingRamp, LiveCaptureService liveCapture, SlewPreviewService slewPreview, NINA.Polaris.Services.Planetary.VideoRecordingService videoRecording, NINA.Polaris.Services.Planetary.PlanetaryStackerService videoStacker, NINA.Polaris.Services.Timelapse.MediaEncodeService mediaEncode, NINA.Polaris.Services.StarTrail.StarTrailService starTrail, DitherBarrier ditherBarrier, MultiImagerCaptureService multiImager, EquipmentManager equip) {
+    public CaptureStatusContributor(AuxCaptureService auxCapture, CaptureProgressService captureProgress, CoolingRampService coolingRamp, LiveCaptureService liveCapture, SlewPreviewService slewPreview, NINA.Polaris.Services.Planetary.VideoRecordingService videoRecording, NINA.Polaris.Services.Planetary.PlanetaryStackerService videoStacker, NINA.Polaris.Services.Timelapse.MediaEncodeService mediaEncode, NINA.Polaris.Services.StarTrail.StarTrailService starTrail, DitherBarrier ditherBarrier, MultiImagerCaptureService multiImager, EquipmentManager equip, NINA.Polaris.Services.Sky.IssCaptureService iss) {
+        _iss = iss;
         _auxCapture = auxCapture;
         _captureProgress = captureProgress;
         _coolingRamp = coolingRamp;
@@ -54,7 +56,7 @@ public sealed class CaptureStatusContributor : IStatusContributor {
         _equip = equip;
     }
 
-    public IReadOnlyCollection<string> Keys { get; } = new[] { "capture", "liveCapture", "auxCapture", "cooling", "videoRecording", "videoStack", "mediaEncode", "starTrail", "slewPreview", "ditherSync", "multiImager" };
+    public IReadOnlyCollection<string> Keys { get; } = new[] { "capture", "liveCapture", "auxCapture", "cooling", "videoRecording", "videoStack", "mediaEncode", "starTrail", "slewPreview", "ditherSync", "multiImager", "issCapture" };
 
     public void Contribute(StatusTick tick) {
         var auxCapture = _auxCapture;
@@ -117,6 +119,9 @@ public sealed class CaptureStatusContributor : IStatusContributor {
             // executing flag so the UI banner + status lines can
             // render without a separate poll.
             tick.Blocks["cooling"] = BuildCoolingPayload(coolingRamp);
+
+            // Null until something is scheduled; the last result stays.
+            tick.Blocks["issCapture"] = _iss.Status();
 
             tick.Blocks["videoRecording"] = new {
                 recording = videoRecording.IsRecording,

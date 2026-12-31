@@ -641,6 +641,11 @@ builder.Services.AddHostedService<CometElementsRefreshWorker>();
 builder.Services.AddSingleton<SatelliteTleService>();
 builder.Services.AddSingleton<SatelliteTleUpdater>();
 builder.Services.AddHostedService<SatelliteTleRefreshWorker>();
+// Points at a pass of the ISS and records it at the right time.
+builder.Services.AddSingleton<NINA.Polaris.Services.Sky.IssCaptureRig>();
+builder.Services.AddSingleton<NINA.Polaris.Services.Sky.IIssCaptureRig>(sp =>
+    sp.GetRequiredService<NINA.Polaris.Services.Sky.IssCaptureRig>());
+builder.Services.AddSingleton<NINA.Polaris.Services.Sky.IssCaptureService>();
 builder.Services.AddSingleton<TonightsBestService>();
 builder.Services.AddSingleton<NINA.Polaris.Services.Studio.FrameLibraryService>();
 builder.Services.AddSingleton<NINA.Polaris.Services.Studio.SessionLogService>();
