@@ -344,6 +344,10 @@ public static class FITSReader {
 
     internal static ImageMetaData ExtractMetaData(Dictionary<string, FITSHeaderCard> headers) {
         var meta = new ImageMetaData();
+        // Without a time in the header it stays at now. A frame that is read,
+        // processed and saved again has to keep the time it was taken: a comet,
+        // for one, is placed by it.
+        if (ObservationTime(headers) is { } taken) meta.CreationTime = taken;
 
         meta.Camera.Name = GetStringHeader(headers, "INSTRUME", "");
         meta.Camera.Temperature = GetDoubleHeader(headers, "CCD-TEMP", 0);
@@ -396,6 +400,18 @@ public static class FITSReader {
             meta.FilterWheel.Name);
 
         return meta;
+    }
+
+    /// <summary>DATE-OBS (or DATE-UTC) of a header, in UTC, or null when it has
+    /// none or only the day.</summary>
+    public static DateTime? ObservationTime(Dictionary<string, FITSHeaderCard> headers) {
+        foreach (var key in new[] { "DATE-OBS", "DATE-UTC" }) {
+            var text = GetStringHeader(headers, key, "");
+            if (text.Contains('T') && DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                    out var utc) && utc.Year > 1900) return utc;
+        }
+        return null;
     }
 
     internal static int GetIntHeader(Dictionary<string, FITSHeaderCard> headers, string key, int defaultValue) {
