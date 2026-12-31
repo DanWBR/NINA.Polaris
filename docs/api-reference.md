@@ -190,6 +190,10 @@ how-to guides see the [user guide](user-guide/README.md).
 | GET | `/api/sky/comets/list` | Comets with their magnitude, speed, altitude and distance from where the mount points |
 | GET | `/api/sky/comets/position?name=` | Where a comet is now (J2000, from the site), its magnitude and its motion |
 | GET | `/api/sky/satellites/iss/passes?days=&travelKm=` | Visible passes of the ISS over the site, and its Moon and Sun transits within `travelKm` |
+| POST | `/api/sky/satellites/iss/capture/plan` | Times and direction for recording a pass or a transit, with what stands in the way. Same body as the next one; nothing is scheduled |
+| POST | `/api/sky/satellites/iss/capture` | Schedule it: `kind` (`pass` or `transit`), `utc`, `body`, `moveMount`, `exposure` (s), `gain`, `binning`, `bitDepth`, `marginSec`, `solarFilter`, `force` |
+| GET | `/api/sky/satellites/iss/capture` | State of the scheduled recording, or the result of the last one |
+| POST | `/api/sky/satellites/iss/capture/cancel` | Cancel or stop it |
 | GET | `/api/sky/image?name=` | Resolve thumbnail URL for a celestial object (NASA Image Library → Wikipedia fallback, disk-cached 30 days) |
 | POST | `/api/sky/image/prefetch` | Walk the full DSO catalog + Moon + planets + comets and pull all thumbnails to disk for offline use |
 

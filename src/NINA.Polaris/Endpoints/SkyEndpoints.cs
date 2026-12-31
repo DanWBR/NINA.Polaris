@@ -14,6 +14,7 @@
 
 using CosineKitty;
 using NINA.Polaris.Services;
+using NINA.Polaris.Services.Sky;
 
 namespace NINA.Polaris.Endpoints;
 
@@ -514,6 +515,69 @@ public static class SkyEndpoints {
                     sensorWidthMm = rig.SensorWidthMm, sensorHeightMm = rig.SensorHeightMm
                 } : null
             });
+        });
+
+        // ---- Record one of them: point, wait, record ----
+
+        // What would happen, before anything is scheduled.
+        group.MapPost("/satellites/iss/capture/plan", (IssCaptureBody body, IssCaptureService iss, IssCaptureRig rig,
+                                                       ProfileService profiles, EquipmentManager equip, SatelliteTleService sats) => {
+            var req = body.ToRequest();
+            if (rig.Plan(req) is not { } plan)
+                return Results.BadRequest(new { error = "The ISS doesn't pass there at that time any more. Load the list again." });
+            var canMove = IssCaptureService.CanMove(req, plan);
+            string? problem = null;
+            try { iss.Prepare(req with { SolarFilter = true, MoveMount = req.MoveMount && canMove }); }
+            catch (IssCaptureException ex) { problem = ex.Message; }
+
+            var cautions = new List<string>();
+            var p = profiles.Active;
+            if (HorizonProfile.IsBlocked(p.HorizonPoints ?? new(), plan.AltDeg, plan.AzDeg)) cautions.Add("horizon");
+            if (sats.Find(SatelliteTleService.IssNorad) is { } tle && DateTime.UtcNow - tle.Tle.EpochUtc > TimeSpan.FromDays(3))
+                cautions.Add("orbit");
+            if (req.MoveMount && canMove && !req.IsTransit && equip.Telescope is { IsConnected: true } mount) {
+                var (ra, dec) = rig.Target(plan);
+                var v = MountSlewSafety.Evaluate(mount.RightAscension, mount.Declination, ra, dec, p.Latitude, p.Longitude,
+                    plan.HoldUtc, 0, profiles.ActiveEquipmentProfile?.SlewConfirmDeg ?? MountSlewSafety.LargeMoveDeg);
+                if (Math.Abs(v.HaMinutes) <= MountSlewSafety.NearMeridianMinutes) cautions.Add("meridian");
+            }
+            var cam = equip.Camera is { IsConnected: true } c ? c : null;
+            var rigProfile = profiles.ActiveEquipmentProfile;
+            double pixel = cam is { PixelSizeX: > 0 } ? cam.PixelSizeX : rigProfile?.CameraPixelSizeUm ?? 0;
+            return Results.Ok(new {
+                plan.AimUtc, plan.AltDeg, plan.AzDeg, plan.InFrameSec, plan.StartUtc, plan.StopUtc, plan.PointUtc,
+                canMove, problem, cautions,
+                // Arcseconds a pixel; the client turns it into an exposure.
+                pixelScale = pixel > 0 && rigProfile is { FocalLengthMm: > 0 } r ? 206.265 * pixel / r.FocalLengthMm : (double?)null,
+                minExposureSec = cam?.MinExposureSeconds, gain = cam?.Gain
+            });
+        });
+
+        group.MapPost("/satellites/iss/capture", async (IssCaptureBody body, IssCaptureService iss,
+                                                        ProfileService profiles, EquipmentManager equip) => {
+            var req = body.ToRequest();
+            try {
+                iss.Prepare(req);
+                // The same question a GoTo asks, while the operator is there.
+                if (req.MoveMount && !req.Force && equip.Telescope is { IsConnected: true } mount
+                        && profiles.ActiveEquipmentProfile?.AutoSyncMountBeforeSlew != false) {
+                    var sync = await MountTimeSync.SyncAsync(mount, profiles.Active);
+                    if (!sync.Ok) return Results.Json(new { needsConfirm = true, kind = "mount-sync", reason = sync.Reason },
+                        statusCode: StatusCodes.Status409Conflict);
+                }
+                iss.Schedule(req);
+                return Results.Ok(iss.Status());
+            } catch (IssCaptureException ex) {
+                return Results.BadRequest(new { error = ex.Message, detail = ex.Detail });
+            }
+        });
+
+        group.MapGet("/satellites/iss/capture", (IssCaptureService iss) =>
+            Results.Ok(iss.Status() ?? new { state = "idle", active = false }));
+
+        group.MapPost("/satellites/iss/capture/cancel", async (IssCaptureService iss) => {
+            await iss.CancelAsync();
+            return Results.Ok(iss.Status() ?? new { state = "idle", active = false });
         });
 
         // For a client that has internet when the host does not: fetch these,
@@ -1098,6 +1162,15 @@ public static class SkyEndpoints {
 
     /// <summary>PUT body for <c>/api/sky/horizon</c>: the full set of custom
     /// horizon points from the in-UI editor.</summary>
+    public record IssCaptureBody(string? Kind, DateTime Utc, string? Body = null, bool MoveMount = true,
+            double? Exposure = null, int? Gain = null, int? Binning = null, int? BitDepth = null,
+            double? MarginSec = null, bool SolarFilter = false, bool Force = false) {
+        public IssCaptureRequest ToRequest() => new(
+            Kind == "transit" ? "transit" : "pass", Utc.ToUniversalTime(),
+            string.Equals(Body, "Sun", StringComparison.OrdinalIgnoreCase) ? "Sun" : Body == null ? null : "Moon",
+            MoveMount, Math.Clamp(Exposure ?? 0.001, 0.000001, 1), Gain, Math.Clamp(Binning ?? 1, 1, 4),
+            BitDepth == 16 ? 16 : 8, Math.Clamp(MarginSec ?? 10, 3, 60), SolarFilter, Force);
+    }
     public record HorizonRequest(List<HorizonPoint>? Points);
 
     /// <summary>The site's sky: an SQM value (wins) or a Bortle class.</summary>

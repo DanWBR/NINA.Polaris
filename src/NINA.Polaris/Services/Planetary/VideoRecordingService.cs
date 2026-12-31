@@ -428,7 +428,7 @@ public class VideoRecordingService : IDisposable {
     /// appliance the captures share the ROOT filesystem, and a root at 100% is
     /// not "no more recordings", it is a host that stops working: logs, the
     /// profile, the SQLite database and systemd itself all need to write.</summary>
-    private const long MinFreeBytes = 2L * 1024 * 1024 * 1024;
+    internal const long MinFreeBytes = 2L * 1024 * 1024 * 1024;
 
     /// <summary>Checked every N frames rather than per frame. At 130 fps this
     /// is roughly twice a second, and at ~106 MB/s the disk cannot move more

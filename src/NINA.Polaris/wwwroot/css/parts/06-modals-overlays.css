@@ -280,7 +280,7 @@
 .iss-title select { width: auto; min-width: 92px; }
 .iss-item {
     display: grid;
-    grid-template-columns: 112px 1fr;
+    grid-template-columns: 112px 1fr auto;
     gap: 4px 14px;
     background: var(--bg-secondary);
     border: 1px solid var(--border);
@@ -294,6 +294,25 @@
 .iss-what { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .iss-what .tonight-badges { align-items: center; }
 .iss-item .muted { font-size: 12px; }
+.iss-rec { align-self: center; justify-self: end; white-space: nowrap; }
+.iss-item.iss-capture { grid-template-columns: 1fr auto; font-size: 13px; border-left: 3px solid var(--accent, #4f8cff); }
+.iss-item.iss-capture--done { border-left-color: var(--success, #4caf50); }
+.iss-item.iss-capture--failed { border-left-color: var(--danger, #e5484d); }
+.modal-card.iss-rec-card { max-width: 480px; max-height: 100%; display: flex; flex-direction: column; }
+.iss-rec-card .modal-head, .iss-rec-card .modal-actions { flex: 0 0 auto; }
+.iss-rec-body {
+    display: flex; flex-direction: column; gap: 12px;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    margin: 0 -10px 14px 0; padding-right: 10px;   /* room for the scrollbar */
+    font-size: 13px; line-height: 1.5;
+}
+.iss-check { display: flex; align-items: center; gap: 8px; }
+.iss-check input { flex: 0 0 auto; margin: 0; }
+.iss-rec-fields { display: grid; grid-template-columns: 1fr 120px; gap: 8px 12px; align-items: center; }
+.iss-rec-fields input, .iss-rec-fields select { width: 100%; }
+.iss-rec-note { color: var(--text-secondary); font-size: 12px; }
+.iss-rec-caution { color: var(--warning, #d9a441); }
+.iss-rec-error { color: var(--danger, #e66); }
 @media (max-width: 520px) {
     .iss-item { grid-template-columns: 1fr; }
     .iss-when { flex-direction: row; gap: 8px; }

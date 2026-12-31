@@ -49,6 +49,7 @@ public class HostActivityService {
     private readonly CameraStreamService _stream;
     private readonly NINA.Polaris.Services.Mosaic.MosaicRunService? _mosaic;
     private readonly NINA.Polaris.Services.Plan.PlanRunnerService? _plan;
+    private readonly NINA.Polaris.Services.Sky.IssCaptureService? _iss;
 
     public HostActivityService(SequenceEngine sequence,
                                AdvancedSequenceEngine adv,
@@ -59,8 +60,10 @@ public class HostActivityService {
                                NINA.Polaris.Services.Focus.FilterFocusSweepService focusSweep,
                                CameraStreamService stream,
                                NINA.Polaris.Services.Mosaic.MosaicRunService? mosaic = null,
-                               NINA.Polaris.Services.Plan.PlanRunnerService? plan = null) {
+                               NINA.Polaris.Services.Plan.PlanRunnerService? plan = null,
+                               NINA.Polaris.Services.Sky.IssCaptureService? iss = null) {
         _plan = plan;
+        _iss = iss;
         _sequence = sequence;
         _adv = adv;
         _liveCapture = liveCapture;
@@ -77,6 +80,7 @@ public class HostActivityService {
     public IReadOnlyList<string> Current() {
         var busy = new List<string>();
         try {
+            if (_iss?.IsNear == true) busy.Add(NINA.Polaris.Services.Sky.IssCaptureService.Activity);
             if (_video.IsRecording) busy.Add("a video recording");
             if (_sequence.State != SequenceState.Idle) busy.Add("a sequence (AUTORUN)");
             // PLAN compiles down to the advanced engine, so this covers both.
@@ -115,6 +119,7 @@ public class HostActivityService {
     /// an auto-focus inside an AUTORUN run opens AUTORUN, not FOCUS.</summary>
     public string? ActivePanel() {
         try {
+            if (_iss?.IsNear == true) return "iss";
             return PickPanel(
                 video: _video.IsRecording,
                 mosaic: _mosaic?.IsRunning == true,

@@ -265,8 +265,16 @@ The **ISS** view (next to Milky Way) lists the next ten days for your site:
 
 With a focal length on the active rig, each entry also says how many pixels
 long the station is, how long it takes to move by one pixel and how long it
-takes to cross the frame. Polaris doesn't follow the station with the mount.
-Update the orbit and check the time again on the day.
+takes to cross the frame. Update the orbit and check the time again on the day.
+
+**Record...** schedules a video of an entry. For a pass, the mount goes to the
+highest point some minutes before, Polaris checks the field with a plate solve,
+the tracking stops, and the station crosses the frame while the camera records.
+For a transit in front of the Moon at night, the mount goes to the Moon and
+follows it. By day, and always for the Sun, Polaris doesn't move the mount: you
+point, with a solar filter for the Sun, and it only records. The camera and the
+mount have to be free at that time, and a restart of Polaris clears the
+schedule.
 
 ## Tonight's altitude chart
 
