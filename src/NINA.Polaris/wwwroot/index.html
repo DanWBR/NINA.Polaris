@@ -45,9 +45,9 @@
     <link rel="stylesheet" href="/css/parts/01-base-statusbar.css?v=20261229-update">
     <link rel="stylesheet" href="/css/parts/02-imaging-panels.css?v=20261126-tapfocus">
     <link rel="stylesheet" href="/css/parts/03-equipment-mount.css?v=20261201-nudgerepeat">
-    <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261201-tonightscene">
+    <link rel="stylesheet" href="/css/parts/04-focus-settings.css?v=20261231-iss">
     <link rel="stylesheet" href="/css/parts/05-inputs-forms.css?v=20261119-modalscroll">
-    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261129-skip">
+    <link rel="stylesheet" href="/css/parts/06-modals-overlays.css?v=20261231-iss">
     <link rel="stylesheet" href="/css/parts/07-guide-editor.css?v=20261119-pmfiles">
     <link rel="stylesheet" href="/css/parts/08-plan-misc.css?v=20261229-rigdrivers">
     <link rel="stylesheet" href="/css/parts/09-mobile.css?v=20260801-hscroll">
@@ -886,7 +886,7 @@
             <!-- Sky group: this single button covers the Sky map,
                  Tonight's Best, and Weather sub-tabs (selectable
                  via the pill row at the top of each panel). -->
-            <button class="nav-btn" data-nav-id="sky" :style="navBtnStyle('sky')" :class="{ active: tab === 'sky' || tab === 'tonight' || tab === 'weather' || tab === 'milkyway' }" @click="tab = 'sky'; $nextTick(() => initSkyViewer())" title="Sky Explorer (map · Tonight · Weather · Milky Way)">
+            <button class="nav-btn" data-nav-id="sky" :style="navBtnStyle('sky')" :class="{ active: tab === 'sky' || tab === 'tonight' || tab === 'weather' || tab === 'milkyway' || tab === 'iss' }" @click="tab = 'sky'; $nextTick(() => initSkyViewer())" title="Sky Explorer (map · Tonight · Weather · Milky Way · ISS)">
                 <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="12" y1="2" x2="12" y2="22" stroke="currentColor" stroke-width="1.5"/></svg>
                 <span class="nav-label">Sky</span>
             </button>
@@ -10808,6 +10808,11 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                             @click="tab = 'milkyway'; loadMilkyWay()">
                         <span class="sky-subtab-icon">✨</span> <span x-text="$t('Milky Way')"></span>
                     </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'iss' }"
+                            @click="tab = 'iss'; loadIssPasses()"
+                            :title="$t('When the ISS crosses your sky, and when it passes in front of the Moon or the Sun')">
+                        <span class="sky-subtab-icon">🛰</span> <span x-text="$t('ISS')"></span>
+                    </button>
                 </div>
 
                 <div class="sky-toolbar">
@@ -12049,6 +12054,11 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                             @click="tab = 'milkyway'; loadMilkyWay()">
                         <span class="sky-subtab-icon">✨</span> <span x-text="$t('Milky Way')"></span>
                     </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'iss' }"
+                            @click="tab = 'iss'; loadIssPasses()"
+                            :title="$t('When the ISS crosses your sky, and when it passes in front of the Moon or the Sun')">
+                        <span class="sky-subtab-icon">🛰</span> <span x-text="$t('ISS')"></span>
+                    </button>
                 </div>
                 <div class="panel-header">
                     Tonight's Best
@@ -12266,6 +12276,11 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                             @click="tab = 'milkyway'; loadMilkyWay()">
                         <span class="sky-subtab-icon">✨</span> <span x-text="$t('Milky Way')"></span>
                     </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'iss' }"
+                            @click="tab = 'iss'; loadIssPasses()"
+                            :title="$t('When the ISS crosses your sky, and when it passes in front of the Moon or the Sun')">
+                        <span class="sky-subtab-icon">🛰</span> <span x-text="$t('ISS')"></span>
+                    </button>
                 </div>
                 <div class="panel-header">
                     <span x-text="$t('Milky Way core tonight')"></span>
@@ -12324,6 +12339,117 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                 </div>
             </div>
 
+            <!-- ISS (SKY sub-view): visible passes and Moon/Sun transits -->
+            <div x-show="tab === 'iss'" class="tab-panel iss-panel">
+                <div class="sky-subtabs">
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'sky' }"
+                            @click="tab = 'sky'; $nextTick(() => initSkyViewer())">
+                        <span class="sky-subtab-icon">🌌</span> Sky map
+                    </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'tonight' }"
+                            @click="tab = 'tonight'; loadTonightsBest()">
+                        <span class="sky-subtab-icon">⭐</span> Tonight's Best
+                    </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'weather' }"
+                            @click="tab = 'weather'; loadWeatherForecast()">
+                        <span class="sky-subtab-icon">☁</span> Weather
+                    </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'milkyway' }"
+                            @click="tab = 'milkyway'; loadMilkyWay()">
+                        <span class="sky-subtab-icon">✨</span> <span x-text="$t('Milky Way')"></span>
+                    </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'iss' }"
+                            @click="tab = 'iss'; loadIssPasses()"
+                            :title="$t('When the ISS crosses your sky, and when it passes in front of the Moon or the Sun')">
+                        <span class="sky-subtab-icon">🛰</span> <span x-text="$t('ISS')"></span>
+                    </button>
+                </div>
+                <div class="panel-header">
+                    <span x-text="$t('ISS over your site')"></span>
+                    <span class="status-indicator-sm"
+                          :class="iss.loading ? 'warn' : (iss.data?.passes ? 'ok' : 'idle')"
+                          x-text="iss.loading ? $t('calculating') : (iss.data?.passes ? $t('next {n} days', { n: iss.data.days }) : '')"></span>
+                </div>
+
+                <div x-show="iss.error" class="weather-message"><span x-text="iss.error"></span></div>
+                <div x-show="iss.data && !iss.data.hasLocation" class="weather-message">
+                    <span x-text="$t('Set your location in Settings to see the ISS passes for your site.')"></span>
+                    <button class="btn btn-sm" @click="openSettingsCard('observatory-card')" x-text="$t('Open Settings')"></button>
+                </div>
+
+                <div class="tonight-comet-note iss-note" x-show="satelliteTlesLabel()" x-cloak>
+                    <span :class="{ stale: satelliteTlesStale() }" x-text="satelliteTlesLabel()"></span>
+                    <button class="btn btn-xs" @click="refreshSatelliteTles()" :disabled="satelliteRefreshing"
+                            x-text="satelliteRefreshing ? $t('Updating...') : $t('Update')"></button>
+                    <span x-text="$t('The orbit loses accuracy within days, so update it and check the time again on the day.')"></span>
+                </div>
+
+                <template x-if="iss.data?.passes">
+                    <div class="iss-lists">
+                        <div class="iss-title">
+                            <strong x-text="$t('In front of the Moon or the Sun')"></strong>
+                            <label>
+                                <span x-text="$t('Up to')"></span>
+                                <select class="input-sm" x-model.number="iss.travelKm" @change="issSetTravel()">
+                                    <option value="10">10 km</option>
+                                    <option value="25">25 km</option>
+                                    <option value="50">50 km</option>
+                                    <option value="100">100 km</option>
+                                </select>
+                                <span x-text="$t('from your site')"></span>
+                            </label>
+                        </div>
+                        <div class="weather-message" x-show="iss.data.transits.some(t => t.body === 'Sun')"
+                             x-text="$t('Point at the Sun only with a solar filter in front of the telescope. Without it, the Sun damages your eyes and the camera.')"></div>
+                        <template x-for="t in iss.data.transits" :key="t.body + t.utc">
+                            <div class="iss-item" :class="t.body === 'Sun' ? 'iss-item--sun' : 'iss-item--moon'">
+                                <div class="iss-when">
+                                    <strong x-text="issDay(t.utc)"></strong>
+                                    <span class="iss-time" x-text="issTime(t.utc)"></span>
+                                </div>
+                                <div class="iss-what">
+                                    <div class="tonight-badges">
+                                        <strong x-text="t.body === 'Sun' ? $t('Sun') : $t('Moon ({p}% lit)', { p: Math.round(t.moonIllumination * 100) })"></strong>
+                                        <span class="tonight-badge" :class="t.visible ? 'tonight-badge--fits' : 'tonight-badge--big'"
+                                              x-text="t.visible ? $t('At your site') : $t('{km} km to the {dir}', { km: issKm(t.travelKm), dir: azCardinal(t.travelAzDeg) })"></span>
+                                        <span class="tonight-badge tonight-badge--peak" x-text="$t('lasts {s} s', { s: t.durationSec.toFixed(1) })"></span>
+                                    </div>
+                                    <div x-text="issWhere(t) + ' · ' + issSky(t)"></div>
+                                    <div class="muted" x-show="issRig(t)" x-text="issRig(t)"></div>
+                                    <div class="muted">
+                                        <span x-text="$t('Center line at {lat}, {lon}. It is visible up to {km} km from there.', { lat: t.centerLatitude.toFixed(4), lon: t.centerLongitude.toFixed(4), km: issKm(t.halfWidthKm) })"></span>
+                                        <a :href="issMapUrl(t)" target="_blank" rel="noopener" x-text="$t('Open map')"></a>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                        <div class="muted" x-show="!iss.data.transits.length"
+                             x-text="$t('The ISS doesn\'t cross the Moon or the Sun within {km} km of your site in the next {n} days.', { km: iss.data.travelKm, n: iss.data.days })"></div>
+
+                        <div class="iss-title"><strong x-text="$t('Visible passes')"></strong></div>
+                        <template x-for="p in iss.data.passes" :key="p.start.utc">
+                            <div class="iss-item">
+                                <div class="iss-when">
+                                    <strong x-text="issDay(p.start.utc)"></strong>
+                                    <span class="iss-time" x-text="issTime(p.highest.utc)"></span>
+                                </div>
+                                <div class="iss-what">
+                                    <div class="tonight-badges">
+                                        <strong x-text="$t('Highest: {where}', { where: issWhere(p.highest) })"></strong>
+                                        <span class="tonight-badge tonight-badge--peak" x-text="$t('magnitude {m}', { m: p.magnitude.toFixed(1) })"></span>
+                                    </div>
+                                    <div x-text="issSpan(p)"></div>
+                                    <div class="muted" x-text="issSky({ rangeKm: p.highest.rangeKm, speedDegPerSec: p.speedDegPerSec, sizeArcsec: p.sizeArcsec })"></div>
+                                    <div class="muted" x-show="issRig(p)" x-text="issRig(p)"></div>
+                                </div>
+                            </div>
+                        </template>
+                        <div class="muted" x-show="!iss.data.passes.length"
+                             x-text="$t('There isn\'t a visible pass in the next {n} days.', { n: iss.data.days })"></div>
+                    </div>
+                </template>
+            </div>
+
             <div x-show="tab === 'weather'" class="tab-panel weather-panel">
                 <div class="sky-subtabs">
                     <button class="sky-subtab-pill" :class="{ active: tab === 'sky' }"
@@ -12341,6 +12467,11 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                     <button class="sky-subtab-pill" :class="{ active: tab === 'milkyway' }"
                             @click="tab = 'milkyway'; loadMilkyWay()">
                         <span class="sky-subtab-icon">✨</span> <span x-text="$t('Milky Way')"></span>
+                    </button>
+                    <button class="sky-subtab-pill" :class="{ active: tab === 'iss' }"
+                            @click="tab = 'iss'; loadIssPasses()"
+                            :title="$t('When the ISS crosses your sky, and when it passes in front of the Moon or the Sun')">
+                        <span class="sky-subtab-icon">🛰</span> <span x-text="$t('ISS')"></span>
                     </button>
                 </div>
                 <div class="panel-header">

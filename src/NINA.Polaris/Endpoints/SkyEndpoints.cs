@@ -480,6 +480,42 @@ public static class SkyEndpoints {
             }
         });
 
+        // The ISS over the site: the passes one can see, and the transits in
+        // front of the Moon and the Sun at the site or within travelKm of it.
+        group.MapGet("/satellites/iss/passes", (double? days, double? travelKm, SatelliteTleService sats,
+                                                ProfileService profiles, EquipmentManager equip,
+                                                CancellationToken ct) => {
+            var p = profiles.Active;
+            if (Math.Abs(p.Latitude) <= 0.01 && Math.Abs(p.Longitude) <= 0.01)
+                return Results.Ok(new { hasLocation = false });
+            if (sats.Find(SatelliteTleService.IssNorad) is not { } iss)
+                return Results.Ok(new { hasLocation = true, error = "The ISS orbit isn't available. Update the satellites." });
+            var span = Math.Clamp(days ?? 10, 1, 14);
+            var reach = Math.Clamp(travelKm ?? 50, 0, 200);
+            List<NINA.Polaris.Services.Sky.SatellitePass> passes;
+            List<NINA.Polaris.Services.Sky.SatelliteTransit> transits;
+            try {
+                (passes, transits) = new NINA.Polaris.Services.Sky.SatellitePassFinder(
+                    new NINA.Polaris.Services.Sky.Sgp4(iss.Tle.Line1, iss.Tle.Line2),
+                    p.Latitude, p.Longitude, p.Altitude, iss.StdMag ?? -0.5).Find(DateTime.UtcNow, span, reach, ct);
+            } catch (InvalidOperationException) {
+                return Results.Ok(new { hasLocation = true, error = "The ISS orbit is too old. Update the satellites." });
+            }
+            // A Moon this thin can't be seen, and the Sun is within some 20 degrees of it.
+            transits.RemoveAll(t => t.Body == "Moon" && t.MoonIllumination < 0.03);
+            // What the rig needs to turn an angle into pixels and seconds.
+            var rig = profiles.ActiveEquipmentProfile;
+            var cam = equip.Camera;
+            double pixel = cam is { IsConnected: true, PixelSizeX: > 0 } ? cam.PixelSizeX : rig?.CameraPixelSizeUm ?? 0;
+            return Results.Ok(new {
+                hasLocation = true, days = span, travelKm = reach, passes, transits,
+                rig = rig is { FocalLengthMm: > 0 } ? new {
+                    focalLengthMm = rig.FocalLengthMm, pixelSizeUm = pixel,
+                    sensorWidthMm = rig.SensorWidthMm, sensorHeightMm = rig.SensorHeightMm
+                } : null
+            });
+        });
+
         // For a client that has internet when the host does not: fetch these,
         // concatenate the bodies and POST them to /satellites/import.
         group.MapGet("/satellites/source", () => Results.Ok(new {

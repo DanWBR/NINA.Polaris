@@ -101,7 +101,7 @@ Get the mount's polar axis aligned before the night starts.
 
 ---
 
-## SKY: Sky Explorer (Map · Tonight · Weather)
+## SKY: Sky Explorer (Map · Tonight · Weather · Milky Way · ISS)
 
 Plan what to shoot and where to point. → [sky-explorer.md](user-guide/sky-explorer.md)
 
@@ -125,6 +125,9 @@ Plan what to shoot and where to point. → [sky-explorer.md](user-guide/sky-expl
 - **Mosaic planner**: lay out multi-panel mosaics over a target, with a live
   preview of the tile grid drawn on the sky map as you adjust columns, rows,
   and overlap.
+- **ISS**: visible passes of the station in the next ten days, and its
+  transits in front of the Moon and the Sun at the site or up to 100 km from
+  it, with what they mean for the active rig in pixels and seconds
 - **Tonight**: altitude curves and the best objects to image for your
   location and date, with twilight/night windows; the ranking also surfaces
   large emission/dark nebulae that carry size but no stellar magnitude.

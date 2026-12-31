@@ -269,6 +269,30 @@ public class SatelliteTleService {
         }
     }
 
+    /// <summary>One satellite of the current set, with its standard magnitude;
+    /// null when the set doesn't have it.</summary>
+    public (SatelliteTle Tle, double? StdMag)? Find(int norad) {
+        try {
+            using var fs = File.OpenRead(CurrentPath);
+            using var gz = new GZipStream(fs, CompressionMode.Decompress);
+            using var reader = new StreamReader(gz, Encoding.UTF8);
+            string? line;
+            while ((line = reader.ReadLine()) != null) {
+                if (line.Length == 0) continue;
+                using var doc = JsonDocument.Parse(line);
+                var model = doc.RootElement.GetProperty("model_data");
+                if (model.GetProperty("norad_number").GetInt32() != norad) continue;
+                var tle = model.GetProperty("tle");
+                double? mag = model.TryGetProperty("mag", out var m) ? m.GetDouble() : null;
+                var name = doc.RootElement.GetProperty("short_name").GetString() ?? "";
+                return (new SatelliteTle(name, norad, tle[0].GetString()!, tle[1].GetString()!), mag);
+            }
+        } catch (Exception ex) {
+            _logger.LogWarning(ex, "Could not read satellite {Norad} from {Path}", norad, CurrentPath);
+        }
+        return null;
+    }
+
     /// <summary>Count and latest epoch of an engine file, read back from the
     /// TLE line 1 of each record.</summary>
     public static (int count, DateTime? latest) Inspect(string gzPath) {
