@@ -236,7 +236,8 @@
    before the next child. */
 .tonight-panel > .sky-subtabs:first-child,
 .weather-panel > .sky-subtabs:first-child,
-.milkyway-panel > .sky-subtabs:first-child {
+.milkyway-panel > .sky-subtabs:first-child,
+.iss-panel > .sky-subtabs:first-child {
     margin: -16px -16px 0;
 }
 

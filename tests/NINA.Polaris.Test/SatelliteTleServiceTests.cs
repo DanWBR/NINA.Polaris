@@ -80,6 +80,17 @@ public class SatelliteTleServiceTests {
     }
 
     [Test]
+    public void Find_ReadsOneSatelliteOfTheCurrentSet() {
+        var svc = MakeService();
+        svc.Replace(SatelliteTleService.Parse(Stations), "celestrak", DateTime.UtcNow);
+        var iss = svc.Find(SatelliteTleService.IssNorad);
+        Assert.That(iss, Is.Not.Null);
+        Assert.That(iss!.Value.Tle.Line1, Is.EqualTo(Iss1));
+        Assert.That(iss.Value.Tle.Line2, Is.EqualTo(Iss2));
+        Assert.That(svc.Find(99999), Is.Null);
+    }
+
+    [Test]
     public void EpochOf_DecodesYearAndDayOfYear() {
         // 26261.14280998 = 2026, day 261.1428 = Sep 18 03:25:38 UTC
         var e = SatelliteTleService.EpochOf(Iss1);

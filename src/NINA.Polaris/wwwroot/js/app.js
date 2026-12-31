@@ -3303,6 +3303,8 @@ function ninaApp() {
         starTrail: null,
         // SKY > Milky Way sub-pill: "galactic core tonight" planner summary.
         milkyWay: { loading: false, error: '', data: null, lastFetched: null },
+        // SKY > ISS: visible passes, and transits within travelKm of the site.
+        iss: { loading: false, error: '', data: null, travelKm: 50 },
         // Studio media viewer: plays an animated GIF (<img>) or a video (<video>).
         mediaViewer: { open: false, url: '', kind: '', name: '' },
         // FILES-tab plate solve state (mirrors previewSolve* from
@@ -6151,7 +6153,7 @@ function ninaApp() {
                 if (document.wasDiscarded) {
                     const saved = sessionStorage.getItem('polaris_tab');
                     const valid = ['home','live','mosaic','polar','focus','preview','video','guide',
-                        'equip','sky','tonight','weather','plan','sequence','seqadv',
+                        'equip','sky','tonight','weather','iss','plan','sequence','seqadv',
                         'files','settings','help'];
                     if (saved && valid.includes(saved) && saved !== this.tab) {
                         this.tab = saved;
@@ -7680,6 +7682,8 @@ function ninaApp() {
                     this.loadTonightsBest && this.loadTonightsBest();
                 } else if (tabId === 'weather') {
                     this.loadWeatherForecast && this.loadWeatherForecast();
+                } else if (tabId === 'iss') {
+                    this.loadIssPasses();
                 } else if (tabId === 'mosaic') {
                     this.mosaicOnTabEnter();
                 } else if (tabId === 'sequence') {
@@ -21961,6 +21965,7 @@ function ninaApp() {
                     this.toast(this._t('Satellite orbits updated ({n})', { n: j.count }), 'ok');
                     // The engine reads the TLE file once, at boot.
                     this._skyReboot();
+                    if (this.tab === 'iss') this.loadIssPasses();
                 } else {
                     this.toast(this._t('Could not reach CelesTrak; keeping the current orbits'), 'warn');
                 }
@@ -33126,6 +33131,74 @@ function ninaApp() {
             if (!id) return;
             try { await this.apiPost(`/api/startrail/${id}/abort`); }
             catch (e) { this.toastFail('Abort failed', e, 'warn'); }
+        },
+
+        // ---- ISS passes and transits (SKY > ISS) -------------------------
+        async loadIssPasses() {
+            const saved = Number(localStorage.getItem('nina-iss-travel-km'));
+            if ([10, 25, 50, 100].includes(saved)) this.iss.travelKm = saved;
+            this.iss.loading = true; this.iss.error = '';
+            const seq = this._issSeq = (this._issSeq || 0) + 1;
+            this.loadSatelliteStatus();
+            try {
+                const d = await this.apiGet('/api/sky/satellites/iss/passes?travelKm=' + this.iss.travelKm);
+                if (seq !== this._issSeq) return;   // a newer question is on its way
+                this.iss.data = d;
+                if (d.error) this.iss.error = this._t(d.error);
+            } catch (e) {
+                if (seq === this._issSeq) this.iss.error = e?.message || this._t('Could not calculate the ISS passes');
+            } finally { if (seq === this._issSeq) this.iss.loading = false; }
+        },
+        issSetTravel() {
+            localStorage.setItem('nina-iss-travel-km', String(this.iss.travelKm));
+            this.loadIssPasses();
+        },
+        issDay(utc) {
+            return new Date(utc).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+        },
+        issTime(utc) {
+            return new Date(utc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        },
+        issKm(km) { return km < 10 ? km.toFixed(1) : String(Math.round(km)); },
+        issWhere(p) {
+            return this._t('{alt}° high, {dir}', { alt: Math.round(p.altDeg), dir: this.azCardinal(p.azDeg) });
+        },
+        issSky(x) {
+            return this._t('{km} km away, {v}° per second, {s} arcsec long',
+                { km: Math.round(x.rangeKm), v: x.speedDegPerSec.toFixed(2), s: Math.round(x.sizeArcsec) });
+        },
+        issSpan(p) {
+            const from = this._t(p.startsInShadow
+                ? 'Comes out of the Earth\'s shadow at {time}, {where}' : 'From {time}, {where}',
+                { time: this.issTime(p.start.utc), where: this.issWhere(p.start) });
+            const to = this._t(p.endsInShadow
+                ? 'goes into the Earth\'s shadow at {time}, {where}' : 'to {time}, {where}',
+                { time: this.issTime(p.end.utc), where: this.issWhere(p.end) });
+            return from + ' · ' + to;
+        },
+        // What it means for the active rig. Each part needs its own number:
+        // pixels from the camera, the frame from the sensor size.
+        issRig(x) {
+            const r = this.iss.data?.rig;
+            if (!r) return '';
+            const parts = [];
+            if (r.pixelSizeUm > 0) {
+                const scale = 206.265 * r.pixelSizeUm / r.focalLengthMm;   // arcsec per pixel
+                parts.push(this._t('{n} pixels long', { n: Math.round(x.sizeArcsec / scale) }));
+                const ms = scale / (x.speedDegPerSec * 3600) * 1000;
+                parts.push(this._t('moves one pixel in {ms} ms', { ms: ms < 1 ? ms.toFixed(2) : ms.toFixed(1) }));
+            }
+            if (r.sensorWidthMm > 0 && r.sensorHeightMm > 0) {
+                const secs = mm => 2 * Math.atan(mm / 2 / r.focalLengthMm) * 180 / Math.PI / x.speedDegPerSec;
+                const a = secs(Math.min(r.sensorWidthMm, r.sensorHeightMm));
+                const b = secs(Math.max(r.sensorWidthMm, r.sensorHeightMm));
+                parts.push(this._t('crosses the frame in {a} to {b} s', { a: a.toFixed(1), b: b.toFixed(1) }));
+            }
+            return parts.length ? this._t('With this rig, standing still: {what}', { what: parts.join(', ') }) : '';
+        },
+        issMapUrl(t) {
+            const lat = t.centerLatitude.toFixed(5), lon = t.centerLongitude.toFixed(5);
+            return 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=12/' + lat + '/' + lon;
         },
 
         // ---- Milky Way planner (SKY > Milky Way) ------------------------

@@ -252,6 +252,22 @@ name: "Io", "Europa", "Ganymede", "Callisto", "Titan". This is the map only;
   hemisphere - set MinDec=0 to keep only northern targets, MaxDec=0
   for southern)
 
+### ISS passes and transits
+
+The **ISS** view (next to Milky Way) lists the next ten days for your site:
+
+- **Visible passes:** when and where the station appears, where it is highest
+  and where it disappears, including when it goes into the Earth's shadow.
+- **In front of the Moon or the Sun:** the transits at your site or up to 10,
+  25, 50 or 100 km from it, with the coordinates of the center line, a map link
+  and how long the transit lasts. Point at the Sun only with a solar filter in
+  front of the telescope.
+
+With a focal length on the active rig, each entry also says how many pixels
+long the station is, how long it takes to move by one pixel and how long it
+takes to cross the frame. Polaris doesn't follow the station with the mount.
+Update the orbit and check the time again on the day.
+
 ## Tonight's altitude chart
 
 Once a target is selected, the bottom of the SKY tab shows altitude
