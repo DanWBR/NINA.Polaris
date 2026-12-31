@@ -1533,6 +1533,9 @@ public class IndiCamera : ICamera, IDisposable {
                     imageData = decoded;
                 } else {
                     imageData = FITSReader.Read(element.Data);
+                    // When it arrived, as with every other camera; the driver's
+                    // DATE-OBS is when it started.
+                    imageData.MetaData.CreationTime = DateTime.UtcNow;
                 }
 
                 // Some INDI drivers (notably indi_asi_ccd under
@@ -2063,6 +2066,7 @@ public class IndiCamera : ICamera, IDisposable {
                     $"INDI {DeviceName} local file '{path}' had no decodable image"));
                 return;
             }
+            img.MetaData.CreationTime = DateTime.UtcNow;
             img.MetaData.Camera.Name = DeviceName;
             img.MetaData.Camera.BinX = (short)BinX;
             img.MetaData.Camera.BinY = (short)BinY;
