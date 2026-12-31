@@ -5877,5 +5877,11 @@
   "Learning the gear: {p}%, worm period {s} s": "Aprendendo a engrenagem: {p}%, período do sem-fim de {s} s",
   "Predictive PEC settings failed": "Falha ao salvar os ajustes do PEC preditivo",
   "1 filter saved to the rig": "1 filtro salvo no rig",
-  "{n} filters saved to the rig": "{n} filtros salvos no rig"
+  "{n} filters saved to the rig": "{n} filtros salvos no rig",
+  "Comet": "Cometa",
+  "Not followed": "Não seguir",
+  "None in this field": "Nenhum neste campo",
+  "Follow a comet": "Seguir um cometa",
+  "{name}, magnitude {m}": "{name}, magnitude {m}",
+  "Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.": "Gera três masters: as estrelas com o cometa, só as estrelas e só o cometa. Usa sigma clip, sem drizzle."
 }

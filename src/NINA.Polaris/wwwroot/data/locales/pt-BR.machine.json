@@ -3723,5 +3723,11 @@
   "Learning the gear: {p}%, worm period {s} s": true,
   "Predictive PEC settings failed": true,
   "1 filter saved to the rig": true,
-  "{n} filters saved to the rig": true
+  "{n} filters saved to the rig": true,
+  "Comet": true,
+  "Not followed": true,
+  "None in this field": true,
+  "Follow a comet": true,
+  "{name}, magnitude {m}": true,
+  "Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.": true
 }

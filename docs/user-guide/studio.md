@@ -85,6 +85,11 @@ Put calibrated lights in the **Lights** tab → **Integrate** button:
 - **Weak subs**: **Grade frames** ranks the lights by stars, HFR and shape,
   so you can leave the worst out before integrating
 
+- **Comet**: if one was in the field, Polaris can stack the stars and the
+  comet each in its own motion. It writes three masters: both together
+  (`_comet`), the stars alone (`_comet_stars`) and the comet alone
+  (`_comet_only`). It needs a plate solver and the capture time in the lights
+
 Output: `{Rig}/integrated/{Target}/{Filter}/master_light_{Target}_{Filter}_x{N}_{total}s.fits`
 with `NCOMBINE`, `EXPTOTAL`, `INTMETH`, `REJECT` headers.
 

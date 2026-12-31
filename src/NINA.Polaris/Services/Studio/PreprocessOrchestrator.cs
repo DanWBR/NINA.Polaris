@@ -115,15 +115,21 @@ public class PreprocessOrchestrator {
             // ---- Stage 4: register + integrate ---------------------------
             ct.ThrowIfCancellationRequested();
             var intJob = _integrate.StartJob(new BatchStackingService.IntegrationRequest(
-                lights, req.Method, req.DrizzleScale, req.DrizzlePixfrac, outputDir));
+                lights, req.Method, req.DrizzleScale, req.DrizzlePixfrac, outputDir, req.Comet));
             var intProg = await Await(jobId, "Integrating",
-                () => { var s = _integrate.GetStatus(intJob); return (s?.InProgress ?? false, s?.Done ?? 0, s?.Total ?? 0, s?.Error, s?.Stage); }, ct);
+                () => {
+                    // Once the lights are aligned the work goes on by percent.
+                    var s = _integrate.GetStatus(intJob);
+                    bool percent = s is { IntegrationPercent: > 0 };
+                    return (s?.InProgress ?? false, percent ? s!.IntegrationPercent : s?.Done ?? 0, percent ? 100 : s?.Total ?? 0, s?.Error, s?.Stage);
+                }, ct);
             if (intProg.error != null) throw new InvalidOperationException("Integration failed: " + intProg.error);
             var final = _integrate.GetStatus(intJob);
 
             _jobs[jobId] = _jobs[jobId] with {
                 InProgress = false, Phase = "Done", Stage = "done",
-                OutputPath = final?.OutputPath, Combined = final?.Combined ?? 0, Dropped = final?.Dropped ?? 0
+                OutputPath = final?.OutputPath, Combined = final?.Combined ?? 0, Dropped = final?.Dropped ?? 0,
+                StarsPath = final?.StarsPath, CometPath = final?.CometPath, Note = final?.Note
             };
             _logger.LogInformation("Preprocess {Job} done -> {Path}", jobId, final?.OutputPath);
         } catch (OperationCanceledException) {
@@ -188,7 +194,8 @@ public record PreprocessRequest(
     double DrizzlePixfrac,
     bool Grade,
     double? GradeKeepPercent,
-    string? OutputDir);
+    string? OutputDir,
+    string? Comet = null);
 
 public record PreprocessProgress {
     public string JobId { get; init; } = "";
@@ -200,5 +207,8 @@ public record PreprocessProgress {
     public int Combined { get; init; }
     public int Dropped { get; init; }
     public string? OutputPath { get; init; }
+    public string? StarsPath { get; init; }
+    public string? CometPath { get; init; }
+    public string? Note { get; init; }
     public string? Error { get; init; }
 }

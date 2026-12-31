@@ -3722,5 +3722,11 @@
   "How many fine points to sample around the vertex (3 to 8).": true,
   "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": true,
   "1 filter saved to the rig": true,
-  "{n} filters saved to the rig": true
+  "{n} filters saved to the rig": true,
+  "Comet": true,
+  "Not followed": true,
+  "None in this field": true,
+  "Follow a comet": true,
+  "{name}, magnitude {m}": true,
+  "Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.": true
 }

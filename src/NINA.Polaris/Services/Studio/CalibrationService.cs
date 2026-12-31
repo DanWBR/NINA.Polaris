@@ -277,6 +277,7 @@ public class CalibrationService {
         };
         if (darkPath != null) kw.Add(new("MDARK", Path.GetFileName(darkPath)));
         if (flatPath != null) kw.Add(new("MFLAT", Path.GetFileName(flatPath)));
+        if (light.Properties.Wcs is { } pointing) kw.AddRange(CometLights.PointingCards(pointing, W, H));
         if (biasPath != null && darkPath == null) kw.Add(new("MBIAS", Path.GetFileName(biasPath)));
         FITSWriter.Write(calibrated, outPath, customKeywords: kw);
         return outPath;

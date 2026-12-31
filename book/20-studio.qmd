@@ -126,6 +126,8 @@ the lights:
 - **Integration**: mean, median, or sigma clip, which is the default (see
   @sec-studio-integration). The masters are built with the same method.
 - **Drizzle**: off, 2x or 3x.
+- **Comet**: if one was in the field, Polaris can stack it apart from the
+  stars (see @sec-studio-comet).
 - **Grade and drop weak subs**: measures every light (stars, star size and
   star shape) and integrates only the best ones. You choose the percentage
   to keep, 80% by default.
@@ -256,6 +258,55 @@ The master goes to
 where N is the number of lights and the total is their exposure added up.
 The `NCOMBINE`, `EXPTOTAL`, `INTMETH` and `REJECT` headers record how it was
 made; `REJECT` is the number of lights left out.
+
+### Lights with a comet {#sec-studio-comet}
+
+A comet moves against the stars, so in a normal master it is a streak. In
+C/2024 T5 (ATLAS), for example, five hours of lights spread the comet over
+106 pixels. Polaris can stack the stars and the comet each in its own
+motion.
+
+When you open **Process**, Polaris reads where the first light points and
+when it was taken, and **Comet** lists the comets that were in that field.
+Pick one and press **Run**. (**Integrate**, under Advanced, asks the same
+question.) You get three masters, with these endings in their names:
+
+| Ending | What is in it |
+|---|---|
+| `_comet` | The stars and the comet, both sharp |
+| `_comet_stars` | The stars alone, without the streak |
+| `_comet_only` | The comet alone, on an even background |
+
+: The three masters of a field with a comet {#tbl-studio-comet}
+
+The comet is where it was halfway through the session. Use the first one
+if you want to process the image as usual. The other two are for stretching
+the comet and the field separately: subtract the background of
+`_comet_only` before you add it to the stars.
+
+**How it works:** Polaris aligns the lights on the stars. Then it
+calculates the comet's path from its orbit, and it finds the two layers in
+turns: it takes the comet out of every light to stack the stars, takes the
+stars out to stack the comet along its path, and repeats this four times.
+In the faint parts of the tail, Polaris smooths the comet's layer, so don't
+use it for measurements.
+
+What it needs:
+
+- **The time of each light**, from the `DATE-OBS` header. Up to version
+  0.98.310, Polaris wrote the time of the calibration in the calibrated
+  lights. If yours are that old, calibrate them again.
+- **A plate solver**, to know where the comet falls in the lights. Without
+  one, Polaris uses the position that it wrote in the lights when it took
+  them. It writes one only after a plate solve in the same session.
+- **Enough movement:** while the comet moves less than its own size, part
+  of its glow can't be told from the sky and stays with the stars.
+
+This always uses sigma clip, without drizzle. If the comet can't be seen
+in the lights, you get a normal master of the stars and a message. With a
+monochrome camera, each filter gets its comet at the middle of that
+filter's lights, so the comet doesn't line up when you combine the
+channels.
 
 ### Drizzle
 

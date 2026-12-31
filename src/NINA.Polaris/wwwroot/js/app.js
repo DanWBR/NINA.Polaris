@@ -3586,8 +3586,25 @@ function ninaApp() {
                         grade: false, gradeKeepPercent: 80, outputDir: '', job: null };
             try { const raw = localStorage.getItem('polaris-preprocess');
                   if (raw) Object.assign(d, JSON.parse(raw), { job: null }); } catch (e) { /* ignore */ }
+            // Which comet belongs to the lights, so it isn't remembered.
+            d.comet = ''; d.comets = []; d.cometsOf = null;
             return d;
         })(),
+        // The comets in the field of the first light, once per light and only
+        // while the Process tab shows.
+        async loadPreprocessComets() {
+            const path = this.stack.lights[0] || '';
+            if (this.stackTab !== 'process' || path === this.preprocess.cometsOf) return;
+            this.preprocess.cometsOf = path;
+            let found = [];
+            if (path) {
+                try { found = await this.apiPostJson('/api/studio/comets-in-field', { path }) || []; }
+                catch (_) { /* a light that can't be read has no comets */ }
+            }
+            if (this.preprocess.cometsOf !== path) return;   // the lights changed meanwhile
+            this.preprocess.comets = found;
+            if (!found.some(c => c.name === this.preprocess.comet)) this.preprocess.comet = '';
+        },
         _preprocessPersist() {
             try {
                 const { method, drizzleScale, drizzlePixfrac, grade, gradeKeepPercent, outputDir } = this.preprocess;
@@ -3731,7 +3748,7 @@ function ninaApp() {
                     method: p.method, drizzleScale: Number(p.drizzleScale) || 1,
                     drizzlePixfrac: Number(p.drizzlePixfrac) || 1.0,
                     grade: !!p.grade, gradeKeepPercent: Number(p.gradeKeepPercent) || 80,
-                    outputDir: p.outputDir || null
+                    outputDir: p.outputDir || null, comet: p.comet || null
                 });
                 const jobId = r && r.jobId;
                 if (!jobId) throw new Error('No job id returned');
@@ -3750,7 +3767,7 @@ function ninaApp() {
                 try { s = await this.apiGet('/api/studio/preprocess/' + jobId + '/status'); }
                 catch { continue; }
                 this.preprocess.job = { jobId, inProgress: s.inProgress, phase: s.phase,
-                    stage: s.stage, done: s.done, total: s.total, outputPath: s.outputPath, error: s.error };
+                    stage: s.stage, done: s.done, total: s.total, outputPath: s.outputPath, note: s.note, error: s.error };
                 if (!s.inProgress) {
                     if (s.phase === 'Done') this.toast('Stacking complete', 'ok');
                     else if (s.phase === 'Failed') this.toast('Stacking failed: ' + (s.error || ''), 'error');
@@ -4079,8 +4096,9 @@ function ninaApp() {
                 this.stack.activeJob = {
                     label, jobId,
                     stage: status.stage || 'running',
-                    done: status.done ?? 0,
-                    total: status.total ?? 0
+                    // Once the lights are aligned the work goes on by percent.
+                    done: status.integrationPercent > 0 ? status.integrationPercent : status.done ?? 0,
+                    total: status.integrationPercent > 0 ? 100 : status.total ?? 0
                 };
                 if (status.stage === 'done' || status.stage === 'error'
                     || status.inProgress === false) {
@@ -4363,6 +4381,27 @@ function ninaApp() {
             });
             if (!methodIn) return;
 
+            // A comet in the field can get its own stack. Then there is no
+            // drizzle to ask about.
+            let comets = [];
+            try { comets = await this.apiPostJson('/api/studio/comets-in-field', { path: this.stack.lights[0] }) || []; }
+            catch (_) { /* no comets to offer */ }
+            let comet = '';
+            if (comets.length) {
+                comet = await this._pickOptionAsync({
+                    title: this.$t('Follow a comet'),
+                    message: this.$t('Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.'),
+                    value: 'none',
+                    okLabel: 'Integrate',
+                    options: [{ value: 'none', label: this.$t('Not followed') },
+                        ...comets.map(c => ({ value: c.name,
+                            label: this.$t('{name}, magnitude {m}', { name: c.name, m: c.magnitude.toFixed(1) }) }))]
+                });
+                if (!comet) return;
+                if (comet === 'none') comet = '';
+            }
+            if (comet) { await this._stackIntegrate(methodIn, 1, comet); return; }
+
             // Drizzle: ask the server which scale suits this data (star FWHM +
             // sub count), then let the user pick with that recommendation shown.
             let advice = null;
@@ -4388,13 +4427,15 @@ function ninaApp() {
                 ]
             });
             if (!scaleIn) return;
-            const drizzleScale = parseInt(scaleIn, 10) || 1;
-
+            await this._stackIntegrate(methodIn, parseInt(scaleIn, 10) || 1, '');
+        },
+        async _stackIntegrate(method, drizzleScale, comet) {
             let resp;
             try {
                 resp = await this.apiPost('/api/studio/integrate', {
                     framePaths: this.stack.lights,
-                    method: methodIn.trim(),
+                    method: method.trim(),
+                    comet: comet || null,
                     drizzleScale,
                     // A slightly shrunk drop (0.9) sharpens drizzle a touch while
                     // still filling coverage with a normal dither pattern; 1x
@@ -4410,8 +4451,9 @@ function ninaApp() {
                 this.toast('Integrate rejected: ' + (body.error || 'unknown'), 'error');
                 return;
             }
-            await this._stackPollJob('/api/studio/integrate/', body.jobId,
+            const done = await this._stackPollJob('/api/studio/integrate/', body.jobId,
                 drizzleScale > 1 ? ('Integrate (drizzle ' + drizzleScale + 'x)') : 'Integrate');
+            if (done?.note) this.toast(done.note, 'warn');
         },
 
         // UNIF-3c: Channel Combine. Treats the lights slot as a

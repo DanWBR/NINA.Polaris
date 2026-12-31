@@ -213,9 +213,25 @@ public static class StudioEndpoints {
             return p == null ? Results.NotFound() : Results.Ok(p);
         });
 
+        // The comets that were in front of the telescope when a light was taken,
+        // to choose one to follow.
+        g.MapPost("/comets-in-field", (CometsInFieldRequest req, CometEphemerisService comets, ProfileService profiles) => {
+            if (string.IsNullOrWhiteSpace(req?.Path) || !File.Exists(req.Path))
+                return Results.NotFound(new { error = "Light not found" });
+            try {
+                using var fs = File.OpenRead(req.Path);
+                var headers = NINA.Image.FileFormat.FITS.FITSReader.ReadHeadersOnly(fs);
+                var site = CometLights.Site(headers) ?? (profiles.Active is { } p && (p.Latitude != 0 || p.Longitude != 0)
+                    ? new CometSite(p.Latitude, p.Longitude, p.Altitude) : null);
+                return Results.Ok(CometLights.InField(headers, comets, site));
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
         // --- WBPP-style one-click preprocess (orchestrated) ------------
         // Body: PreprocessRequest { lights[], biases[], darks[], flats[],
-        //   method, drizzleScale, drizzlePixfrac, grade, gradeKeepPercent, outputDir }.
+        //   method, drizzleScale, drizzlePixfrac, grade, gradeKeepPercent, outputDir, comet }.
         // Builds the master calibration frames -> calibrates the lights ->
         // grades + drops weak subs (optional) -> registers + integrates, as one
         // server-owned job. Status mirrors the current sub-stage; abort cancels
@@ -596,6 +612,7 @@ public static class StudioEndpoints {
     public record GradeReselectRequest(int? KeepBest, double? HfrTolerancePct);
 
     public record DrizzleAdviceRequest(List<string> FramePaths);
+    public record CometsInFieldRequest(string Path);
 
     /// <summary>Body of POST /api/studio/nightscape/preview: one frame to
     /// render (auto-stretched) so the operator can draw the horizon on it.</summary>
