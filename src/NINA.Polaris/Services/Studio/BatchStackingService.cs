@@ -52,6 +52,10 @@ namespace NINA.Polaris.Services.Studio;
 /// frame during alignment plus one tile (≈ N · tileRows · W) during
 /// integration, flat regardless of frame count or sensor size. The cost
 /// is N× a frame of temp disk and a second read of each input.
+///
+/// With a comet chosen, step 4 is <see cref="CometSeparation"/>: the stars and
+/// the comet are stacked each in its own motion, and three masters come out,
+/// both together and each alone.
 /// </summary>
 public class BatchStackingService {
     private readonly FrameLibraryService _library;
@@ -60,6 +64,10 @@ public class BatchStackingService {
     // Optional: drives the pre-flight RAM guard. Null in unit tests that
     // construct the service directly, the guard then fails open.
     private readonly HostMetricsService? _metrics;
+    private readonly CometEphemerisService? _comets;
+    /// <summary>Solves the reference light, to know where the comet falls on it.
+    /// Null without a solver; then the header has to say.</summary>
+    internal Func<BaseImageData, Task<NINA.Polaris.Services.PlateSolveResult>>? SolveReference { get; set; }
     private readonly ConcurrentDictionary<string, IntegrationProgress> _jobs = new();
 
     // Tiled-integration RAM budget for the spilled aligned planes (same
@@ -69,11 +77,15 @@ public class BatchStackingService {
 
     public BatchStackingService(FrameLibraryService library, ProfileService profile,
                                 ILogger<BatchStackingService> logger,
-                                HostMetricsService? metrics = null) {
+                                HostMetricsService? metrics = null,
+                                CometEphemerisService? comets = null,
+                                PlateSolveService? solver = null) {
         _library = library;
         _profile = profile;
         _logger = logger;
         _metrics = metrics;
+        _comets = comets;
+        if (solver != null) SolveReference = image => Solve(solver, image);
     }
 
     /// <summary>Currently-available system memory in bytes, or 0 when the
@@ -96,13 +108,20 @@ public class BatchStackingService {
         double DrizzlePixfrac = 1.0,
         // Working-folder override (WBPP orchestrator). null = per-rig
         // {rig}/integrated/ tree; set = the master light lands in {OutputDir}.
-        string? OutputDir = null);
+        string? OutputDir = null,
+        // Follow this comet: one stack of the stars, one of the comet, and both
+        // together. Always sigma-clipped and without drizzle.
+        string? Comet = null);
 
     public string StartJob(IntegrationRequest req) {
         if (!Enum.TryParse<IntegrationMethod>(req.Method, true, out var method)) {
             method = IntegrationMethod.SigmaClippedMean;
         }
         int scale = Math.Clamp(req.DrizzleScale, 1, 3);
+        if (!string.IsNullOrWhiteSpace(req.Comet)) {
+            method = IntegrationMethod.SigmaClippedMean;
+            scale = 1;
+        }
         double pixfrac = Math.Clamp(req.DrizzlePixfrac, 0.1, 1.0);
         var jobId = Guid.NewGuid().ToString("N")[..8];
         _jobs[jobId] = new IntegrationProgress {
@@ -111,7 +130,7 @@ public class BatchStackingService {
             Total = req.FramePaths.Count,
             Stage = "queued"
         };
-        _ = Task.Run(() => RunJob(jobId, req.FramePaths, method, scale, pixfrac, req.OutputDir));
+        _ = Task.Run(() => RunJob(jobId, req.FramePaths, method, scale, pixfrac, req.OutputDir, req.Comet));
         return jobId;
     }
 
@@ -156,11 +175,14 @@ public class BatchStackingService {
     }
 
     private void RunJob(string jobId, IReadOnlyList<string> framePaths, IntegrationMethod method,
-                        int drizzleScale = 1, double drizzlePixfrac = 1.0, string? outputDir = null) {
+                        int drizzleScale = 1, double drizzlePixfrac = 1.0, string? outputDir = null,
+                        string? cometName = null) {
         string? tempDir = null;
         try {
             // ---- Phase 1: detect stars (no pixels retained) ----------
             _jobs[jobId] = _jobs[jobId] with { Stage = "loading", Done = 0 };
+            // Before anything slow: whether the comet can be followed at all.
+            var follow = string.IsNullOrWhiteSpace(cometName) ? null : PrepareComet(cometName, framePaths);
             var detector = new StarDetector();
             var frames = new List<(string Path, List<DetectedStar> Stars, double Exposure, string Name)>(framePaths.Count);
             int? width = null, height = null;
@@ -216,7 +238,8 @@ public class BatchStackingService {
             {
                 int guardPlanes = pattern == NINA.Core.Enum.BayerPatternEnum.None ? 1 : 3;
                 long needBytes = StackMemoryGuard.EstimateLightBytes(
-                    width!.Value, height!.Value, guardPlanes, StripBudgetBytes);
+                    width!.Value, height!.Value, guardPlanes, StripBudgetBytes)
+                    + (follow != null ? CometSeparation.WorkingBytes : 0);
                 var (memOk, memMsg) = StackMemoryGuard.Check(
                     needBytes, AvailableBytes(), "integrate these lights");
                 if (!memOk) {
@@ -245,6 +268,11 @@ public class BatchStackingService {
             int H = height!.Value;
             int planeSize = W * H;
             int nPlanes = pattern == NINA.Core.Enum.BayerPatternEnum.None ? 1 : 3;
+            if (follow != null) {
+                _jobs[jobId] = _jobs[jobId] with { Stage = "solving" };
+                PlaceComet(follow, frames[refIdx].Path);
+                _jobs[jobId] = _jobs[jobId] with { Stage = "aligning" };
+            }
 
             // Debayer a raw buffer into colour planes (R,G,B) for OSC, or wrap
             // the mono buffer as a single plane. (Local function, hoisted so
@@ -384,6 +412,7 @@ public class BatchStackingService {
 
             var spilledPaths = new List<string[]>(frames.Count);   // [keptFrame][plane] -> temp path
             var keptNames = new List<string>(frames.Count);
+            var keptPaths = new List<string>(frames.Count);
             double totalExposure = 0;
             int dropped = 0;
             // CCALB-0a: the reference frame's WCS (if plate-solved upstream).
@@ -451,6 +480,7 @@ public class BatchStackingService {
                     Spill(spilledPaths.Count, PlanesOf(img.Data));
                     weights.Add(1);
                     keptNames.Add(frames[i].Name);
+                    keptPaths.Add(frames[i].Path);
                     totalExposure += frames[i].Exposure;
                 } else {
                     var transform = FrameRegistration.Register(refStars, frames[i].Stars, W, H);
@@ -489,6 +519,7 @@ public class BatchStackingService {
                         weights.Add(MatchExposure(resampled, img.Data, frames[i].Exposure));
                         Spill(spilledPaths.Count, resampled);
                         keptNames.Add(frames[i].Name);
+                        keptPaths.Add(frames[i].Path);
                         totalExposure += frames[i].Exposure;
                     }
                 }
@@ -511,6 +542,23 @@ public class BatchStackingService {
             };
             int N = spilledPaths.Count;
             var output = new ushort[(long)planeSize * nPlanes];
+            var (dir, stem) = MasterPlace(outputDir, target, filter, N, totalExposure);
+            if (follow != null) {
+                StackComet(jobId, follow, spilledPaths, keptPaths, weights, refStars, W, H, output,
+                    (suffix, extra) => {
+                        var path = Path.Combine(dir, stem + suffix + ".fits");
+                        WriteMaster(path, output, W, H, nPlanes, bitDepth, follow.Wcs, target, filter,
+                            N, totalExposure, method, dropped, keptNames, extra);
+                        return path;
+                    });
+                _logger.LogInformation("Integration job {Job}: {N}/{Total} frames stacked on the stars and on {Comet} -> {Path}",
+                    jobId, N, framePaths.Count, follow.Comet.Name, _jobs[jobId].OutputPath);
+                _ = Task.Run(() => _library.RescanAsync());
+                _jobs[jobId] = _jobs[jobId] with {
+                    InProgress = false, Stage = "done", Combined = N, Dropped = dropped, TotalExposureSec = totalExposure
+                };
+                return;
+            }
             int tileRows = (int)Math.Clamp(
                 StripBudgetBytes / Math.Max(1, (long)N * W * 4), 1, H);
             var strips = new ushort[N][];
@@ -580,62 +628,9 @@ public class BatchStackingService {
             // ---- Phase 4: write integrated master FITS -------------
             _jobs[jobId] = _jobs[jobId] with { Stage = "writing" };
 
-            // Working-folder override (WBPP orchestrator) drops the master light
-            // straight into {outputDir}; otherwise the per-rig integrated tree.
-            string dir;
-            if (!string.IsNullOrWhiteSpace(outputDir)) {
-                dir = outputDir!;
-            } else {
-                var rigName = _profile.ActiveEquipmentProfile?.Name ?? "Default";
-                var outRoot = _profile.Active.ImageOutputDir
-                    ?? throw new InvalidOperationException("ImageOutputDir not set.");
-                dir = Path.Combine(outRoot, Sanitize(rigName), "integrated",
-                    Sanitize(target), Sanitize(filter));
-            }
-            Directory.CreateDirectory(dir);
-
-            var fileName =
-                $"master_light_{Sanitize(target)}_{Sanitize(filter)}_x{N}_{totalExposure:0}s.fits";
-            var outPath = Path.Combine(dir, fileName);
-            int copy = 1;
-            while (File.Exists(outPath))
-                outPath = Path.Combine(dir,
-                    Path.GetFileNameWithoutExtension(fileName) + $"_{copy++}.fits");
-
-            var props = new ImageProperties {
-                Width = W, Height = H, BitDepth = bitDepth,
-                // Debayered RGB output (3 channels) for OSC, or mono (1).
-                // Either way it is no longer a CFA mosaic.
-                Channels = nPlanes,
-                BayerPattern = NINA.Core.Enum.BayerPatternEnum.None,
-                IsBayered = false,
-                Wcs = refWcs,
-            };
-            // Flag as MASTERLIGHT and stamp the integration metadata via
-            // custom keywords. Build a synthetic exposure that records the
-            // *total* time so downstream tools display "X hours".
-            var meta = new ImageMetaData {
-                CreationTime = DateTime.UtcNow,
-                Camera   = new ImageMetaData.CameraInfo(),
-                Telescope = new ImageMetaData.TelescopeInfo(),
-                Observer = new ImageMetaData.ObserverInfo(),
-                Target   = new ImageMetaData.TargetInfo { Name = target },
-                Exposure = new ImageMetaData.ExposureInfo {
-                    ExposureTime = totalExposure,
-                    Filter       = filter,
-                    ImageType    = "MASTERLIGHT"
-                }
-            };
-            var masterData = new BaseImageData(output, props, meta);
-
-            var customKeywords = new List<KeyValuePair<string, string>> {
-                new("NCOMBINE", N.ToString()),
-                new("EXPTOTAL", totalExposure.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)),
-                new("INTMETH",  method.ToString()),
-                new("REJECT",   dropped.ToString()),
-                new("STACKREF", keptNames.Count > 0 ? Path.GetFileName(keptNames[0]) : "")
-            };
-            FITSWriter.Write(masterData, outPath, customKeywords: customKeywords);
+            var outPath = Path.Combine(dir, stem + ".fits");
+            WriteMaster(outPath, output, W, H, nPlanes, bitDepth, refWcs, target, filter,
+                N, totalExposure, method, dropped, keptNames);
 
             _logger.LogInformation(
                 "Integration job {Job}: {N}/{Total} frames stacked → {Path}",
@@ -664,6 +659,242 @@ public class BatchStackingService {
                 try { Directory.Delete(tempDir, recursive: true); }
                 catch (Exception ex) { _logger.LogDebug(ex, "Temp cleanup failed for {Dir}", tempDir); }
             }
+        }
+    }
+
+    /// <summary>Folder and name (without extension) of the master, one that
+    /// isn't taken yet.</summary>
+    private (string Dir, string Stem) MasterPlace(string? outputDir, string target, string filter, int n, double exposure) {
+        // Working-folder override (WBPP orchestrator) drops the master light
+        // straight into {outputDir}; otherwise the per-rig integrated tree.
+        string dir;
+        if (!string.IsNullOrWhiteSpace(outputDir)) {
+            dir = outputDir!;
+        } else {
+            var rigName = _profile.ActiveEquipmentProfile?.Name ?? "Default";
+            var outRoot = _profile.Active.ImageOutputDir
+                ?? throw new InvalidOperationException("ImageOutputDir not set.");
+            dir = Path.Combine(outRoot, Sanitize(rigName), "integrated", Sanitize(target), Sanitize(filter));
+        }
+        Directory.CreateDirectory(dir);
+        var name = $"master_light_{Sanitize(target)}_{Sanitize(filter)}_x{n}_{exposure:0}s";
+        var stem = name;
+        for (int copy = 1; new[] { "", BothSuffix, StarsSuffix, CometSuffix }.Any(s => File.Exists(Path.Combine(dir, stem + s + ".fits"))); copy++)
+            stem = $"{name}_{copy}";
+        return (dir, stem);
+    }
+
+    private static void WriteMaster(string path, ushort[] data, int width, int height, int planes, int bitDepth,
+            WcsInfo? wcs, string target, string filter, int n, double exposure, IntegrationMethod method,
+            int dropped, List<string> names, IEnumerable<KeyValuePair<string, string>>? extra = null) {
+        var props = new ImageProperties {
+            Width = width, Height = height, BitDepth = bitDepth,
+            // Debayered RGB output (3 channels) for OSC, or mono (1).
+            // Either way it is no longer a CFA mosaic.
+            Channels = planes,
+            BayerPattern = NINA.Core.Enum.BayerPatternEnum.None,
+            IsBayered = false,
+            Wcs = wcs,
+        };
+        // Flag as MASTERLIGHT and stamp the integration metadata via
+        // custom keywords. Build a synthetic exposure that records the
+        // *total* time so downstream tools display "X hours".
+        var meta = new ImageMetaData {
+            CreationTime = DateTime.UtcNow,
+            Camera   = new ImageMetaData.CameraInfo(),
+            Telescope = new ImageMetaData.TelescopeInfo(),
+            Observer = new ImageMetaData.ObserverInfo(),
+            Target   = new ImageMetaData.TargetInfo { Name = target },
+            Exposure = new ImageMetaData.ExposureInfo {
+                ExposureTime = exposure,
+                Filter       = filter,
+                ImageType    = "MASTERLIGHT"
+            }
+        };
+        var customKeywords = new List<KeyValuePair<string, string>> {
+            new("NCOMBINE", n.ToString()),
+            new("EXPTOTAL", exposure.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)),
+            new("INTMETH",  method.ToString()),
+            new("REJECT",   dropped.ToString()),
+            new("STACKREF", names.Count > 0 ? Path.GetFileName(names[0]) : "")
+        };
+        if (extra != null) customKeywords.AddRange(extra);
+        FITSWriter.Write(new BaseImageData(data, props, meta), path, customKeywords: customKeywords);
+    }
+
+    // ---- following a comet ----
+
+    internal const string BothSuffix = "_comet", StarsSuffix = "_comet_stars", CometSuffix = "_comet_only";
+
+    private sealed class CometJob {
+        public required CometElements Comet { get; init; }
+        public required CometSite? Site { get; init; }
+        /// <summary>The middle of every light's exposure.</summary>
+        public required Dictionary<string, DateTime> Middle { get; init; }
+        /// <summary>Of the reference light, once it is known.</summary>
+        public WcsInfo? Wcs { get; set; }
+        /// <summary>How far the comet may be from where the WCS puts it.</summary>
+        public double SearchRadius { get; set; }
+        public DateTime Start, End;
+        /// <summary>The comet goes in the result where it was halfway.</summary>
+        public DateTime Halfway => Start + (End - Start) / 2;
+    }
+
+    // From the headers alone: which comet, and when each light was exposed.
+    private CometJob PrepareComet(string name, IReadOnlyList<string> paths) {
+        var comet = _comets?.Find(name, 1).FirstOrDefault()
+            ?? throw new InvalidOperationException($"{name} isn't in the comet list.");
+        var middle = new Dictionary<string, DateTime>();
+        var lights = new List<(DateTime, double)>();
+        CometSite? site = null;
+        foreach (var path in paths) {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+            using var fs = File.OpenRead(path);
+            var headers = FITSReader.ReadHeadersOnly(fs);
+            var when = CometLights.Middle(headers) ?? throw new InvalidOperationException(
+                $"{Path.GetFileName(path)} doesn't have the time it was taken (DATE-OBS), so the comet can't be followed.");
+            middle[path] = when;
+            lights.Add((when, CometLights.Number(headers, "EXPTIME", 0)));
+            site ??= CometLights.Site(headers);
+        }
+        if (lights.Count == 0) throw new InvalidOperationException("Need at least 2 valid frames to integrate.");
+        if (!CometLights.TimesArePossible(lights)) throw new InvalidOperationException(
+            "These lights have the time they were calibrated instead of the time they were taken, so the comet can't be followed. Calibrate them again.");
+        site ??= _profile.Active is { } p && (p.Latitude != 0 || p.Longitude != 0) ? new CometSite(p.Latitude, p.Longitude, p.Altitude) : null;
+        return new CometJob { Comet = comet, Site = site, Middle = middle, Start = lights.Min(l => l.Item1), End = lights.Max(l => l.Item1) };
+    }
+
+    // The orientation of the reference light: solved, or else from its header,
+    // which has where the mount believed it pointed.
+    private void PlaceComet(CometJob job, string reference) {
+        BaseImageData image;
+        Dictionary<string, FITSHeaderCard> headers;
+        using (var fs = File.OpenRead(reference)) headers = FITSReader.ReadHeadersOnly(fs);
+        using (var fs = File.OpenRead(reference)) image = FITSReader.Read(fs);
+        int w = image.Properties.Width, h = image.Properties.Height;
+        string? why = null;
+        double arcsec = 0;
+        if (SolveReference != null) {
+            var r = SolveReference(image).GetAwaiter().GetResult();
+            if (r.Success) {
+                job.Wcs = r.HasCdMatrix
+                    ? WcsHeaders.FromCdMatrix(r.RaHours * 15, r.DecDeg, r.CrPix1, r.CrPix2,
+                        r.CD11!.Value, r.CD12!.Value, r.CD21!.Value, r.CD22!.Value, w, h)
+                    : r.ScaleArcsecPerPixel > 0
+                        ? WcsHeaders.FromSolveResult(r.RaHours * 15, r.DecDeg, r.ScaleArcsecPerPixel, r.RotationDeg, w, h) : null;
+                arcsec = 90;
+            } else why = r.Error;
+        }
+        if (job.Wcs == null) {
+            job.Wcs = image.Properties.Wcs ?? CometLights.Pointing(headers, w, h);
+            arcsec = 600;
+            if (why != null) _logger.LogWarning("Comet stacking: the plate solve failed ({Why}), so the position in the header is used", why);
+        }
+        double det = job.Wcs == null ? 0 : job.Wcs.CD11 * job.Wcs.CD22 - job.Wcs.CD12 * job.Wcs.CD21;
+        if (job.Wcs == null || !double.IsFinite(det) || det == 0) throw new InvalidOperationException(why == null
+            ? "To follow a comet, Polaris has to plate-solve one of the lights, and there is no plate solver."
+            : "To follow a comet, Polaris has to plate-solve one of the lights, and the solve failed: " + why);
+        job.SearchRadius = arcsec / (Math.Sqrt(Math.Abs(det)) * 3600);
+        var at = Position(job, job.Halfway);
+        if (!(at.X > -job.SearchRadius && at.Y > -job.SearchRadius && at.X < w + job.SearchRadius && at.Y < h + job.SearchRadius))
+            throw new InvalidOperationException($"{job.Comet.Name} isn't in the field of these lights.");
+        var (speed, pa) = _comets!.Motion(job.Comet, job.Halfway, job.Site);
+        _logger.LogInformation("Comet stacking: {Comet} at {X:F0},{Y:F0} in {Reference}, {Speed:F2}\"/min towards {Pa:F0} degrees",
+            job.Comet.Name, at.X, at.Y, Path.GetFileName(reference), speed, pa);
+    }
+
+    // 0-based pixels of the reference light.
+    private (double X, double Y) Position(CometJob job, DateTime when) {
+        var p = _comets!.Compute(job.Comet, when, job.Site);
+        var (x, y) = job.Wcs!.RaDecToPixel(p.RaHours * 15, p.DecDeg);
+        return (x - 1, y - 1);
+    }
+
+    private void StackComet(string jobId, CometJob job, List<string[]> spilled, List<string> paths,
+            List<double> weights, List<DetectedStar> stars, int w, int h, ushort[] output,
+            Func<string, IEnumerable<KeyValuePair<string, string>>?, string> write) {
+        int planes = spilled[0].Length;
+        var files = new Microsoft.Win32.SafeHandles.SafeFileHandle[spilled.Count, planes];
+        try {
+            for (int k = 0; k < spilled.Count; k++)
+                for (int p = 0; p < planes; p++) files[k, p] = File.OpenHandle(spilled[k][p]);
+            void Read(int light, int plane, int x, int y, Span<ushort> dest) {
+                var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(dest);
+                long at = ((long)y * w + x) * sizeof(ushort);
+                while (bytes.Length > 0) {
+                    int got = RandomAccess.Read(files[light, plane], bytes, at);
+                    if (got == 0) throw new EndOfStreamException("Spilled frame truncated.");
+                    bytes = bytes[got..];
+                    at += got;
+                }
+            }
+            var origin = Position(job, job.Halfway);
+            var split = new CometSeparation(new CometSeparation.Input(w, h, planes, Read,
+                    paths.Select(p => Position(job, job.Middle[p])).ToArray(), origin, job.SearchRadius, weights, stars),
+                (stage, percent) => _jobs[jobId] = _jobs[jobId] with { Stage = stage, IntegrationPercent = percent });
+            split.Run();
+            for (int p = 0; p < planes; p++) split.Stars(p, output, p * w * h);
+
+            _jobs[jobId] = _jobs[jobId] with { Stage = "writing", IntegrationPercent = 100 };
+            if (!split.Found) {
+                _logger.LogWarning("Comet stacking: {Comet} isn't visible at {X:F0},{Y:F0} (signal {S:F1}), so only the stars were stacked",
+                    job.Comet.Name, origin.X, origin.Y, split.Signal);
+                _jobs[jobId] = _jobs[jobId] with { OutputPath = write("", null),
+                    Note = $"{job.Comet.Name} isn't visible in these lights, so only the stars were stacked." };
+                return;
+            }
+            _logger.LogInformation("Comet stacking: nucleus of {Comet} at {X:F0},{Y:F0}, {Off:F0} px from where it was expected, signal {S:F0}",
+                job.Comet.Name, split.Nucleus.X, split.Nucleus.Y,
+                Math.Sqrt(Math.Pow(split.Nucleus.X - origin.X, 2) + Math.Pow(split.Nucleus.Y - origin.Y, 2)), split.Signal);
+
+            // The comet is where its orbit says, so what is off is the WCS.
+            job.Wcs!.RefPixelX += split.Nucleus.X - origin.X;
+            job.Wcs.RefPixelY += split.Nucleus.Y - origin.Y;
+
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            KeyValuePair<string, string>[] Cards(string layer) => [
+                new("COMET", job.Comet.Name), new("COMLAYER", layer),
+                // Where the nucleus is (FITS pixels), and when it was there.
+                new("COMETX", (split.Nucleus.X + 1).ToString("0.#", ci)), new("COMETY", (split.Nucleus.Y + 1).ToString("0.#", ci)),
+                new("COMETUTC", job.Halfway.ToString("yyyy-MM-ddTHH:mm:ss", ci)) ];
+            // One buffer for the three: they differ only in the comet.
+            var starsOnly = write(StarsSuffix, Cards("stars"));
+            for (int p = 0; p < planes; p++) split.AddComet(p, output.AsSpan(p * w * h, w * h));
+            var both = write(BothSuffix, Cards("stars and comet"));
+            for (int p = 0; p < planes; p++) {
+                var plane = output.AsSpan(p * w * h, w * h);
+                plane.Fill(split.Level(p));
+                split.AddComet(p, plane);
+            }
+            _jobs[jobId] = _jobs[jobId] with { OutputPath = both, StarsPath = starsOnly, CometPath = write(CometSuffix, Cards("comet")) };
+        } finally {
+            foreach (var f in files) f?.Dispose();
+        }
+    }
+
+    private async Task<NINA.Polaris.Services.PlateSolveResult> Solve(PlateSolveService solver, BaseImageData image) {
+        if (!solver.IsAvailable) return NINA.Polaris.Services.PlateSolveResult.Failed("No plate solver configured / installed.");
+        // A copy, so that a solver that writes next to the file leaves the
+        // library alone.
+        var file = Path.Combine(Path.GetTempPath(), $"polaris_comet_{Guid.NewGuid():N}.fits");
+        try {
+            var meta = image.MetaData;
+            double focal = meta.Telescope.FocalLength > 0 ? meta.Telescope.FocalLength : _profile.ActiveEquipmentProfile?.FocalLengthMm ?? 0;
+            PlateSolving.PlateSolveHints.StampFocalLength(image, focal);
+            FITSWriter.Write(image, file);
+            var options = new PlateSolveOptions {
+                FromDisk = true,
+                HintRa = meta.Telescope.HasCoordinates ? meta.Telescope.RightAscension : null,
+                HintDec = meta.Telescope.HasCoordinates ? meta.Telescope.Declination : null,
+                SearchRadiusDeg = _profile.Active.PlateSolveSearchRadiusDeg
+            };
+            PlateSolving.PlateSolveHints.Apply(options, PlateSolving.PlateSolveHints.From(focal,
+                meta.Camera.PixelSizeY * Math.Max(1, (int)meta.Camera.BinY), image.Properties.Height, 0));
+            return await solver.SolveAsync(file, options);
+        } catch (Exception ex) {
+            return NINA.Polaris.Services.PlateSolveResult.Failed(ex.Message);
+        } finally {
+            try { File.Delete(file); } catch { /* the temp folder is cleaned anyway */ }
         }
     }
 
@@ -747,4 +978,9 @@ public record IntegrationProgress {
     public string Stage { get; init; } = "";
     public string? Error { get; init; }
     public string? OutputPath { get; init; }
+    // With a comet: OutputPath has the stars and the comet, these have one each.
+    public string? StarsPath { get; init; }
+    public string? CometPath { get; init; }
+    // Something the user should know about a job that did finish.
+    public string? Note { get; init; }
 }

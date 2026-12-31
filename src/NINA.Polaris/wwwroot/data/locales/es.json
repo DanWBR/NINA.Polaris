@@ -5871,5 +5871,11 @@
   "How many fine points to sample around the vertex (3 to 8).": "Cuántos puntos finos medir alrededor del vértice (de 3 a 8).",
   "Focuser steps between fine points. 0 uses a quarter of the sweep step size.": "Pasos del enfocador entre los puntos finos. Con 0 se usa una cuarta parte del paso del barrido.",
   "1 filter saved to the rig": "1 filtro guardado en el rig",
-  "{n} filters saved to the rig": "{n} filtros guardados en el rig"
+  "{n} filters saved to the rig": "{n} filtros guardados en el rig",
+  "Comet": "Cometa",
+  "Not followed": "No seguir",
+  "None in this field": "Ninguno en este campo",
+  "Follow a comet": "Seguir un cometa",
+  "{name}, magnitude {m}": "{name}, magnitud {m}",
+  "Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.": "Genera tres masters: las estrellas con el cometa, solo las estrellas y solo el cometa. Usa sigma clip, sin drizzle."
 }

@@ -6178,5 +6178,11 @@
   "Learning the gear: {p}%, worm period {s} s": "Изучение привода: {p}%, период червяка {s} с",
   "Predictive PEC settings failed": "Не удалось сохранить настройки предиктивного PEC",
   "1 filter saved to the rig": "1 фильтр сохранён в сетапе",
-  "{n} filters saved to the rig": "Сохранено фильтров в сетапе: {n}"
+  "{n} filters saved to the rig": "Сохранено фильтров в сетапе: {n}",
+  "Comet": "Комета",
+  "Not followed": "Не следовать",
+  "None in this field": "В этом поле нет",
+  "Follow a comet": "Следовать за кометой",
+  "{name}, magnitude {m}": "{name}, зв. величина {m}",
+  "Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.": "Создаёт три мастера: звёзды с кометой, только звёзды и только комета. Использует сигма-отсечение, без дриззла."
 }

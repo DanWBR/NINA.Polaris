@@ -83,6 +83,10 @@ public class PlateSolveService {
     private volatile CaptureWcsCalibration? _captureCalibration;
     internal CaptureWcsCalibration? CaptureCalibration => _captureCalibration;
 
+    private void RecordSolve(PlateSolveResult r, PlateSolveOptions options) {
+        if (!options.FromDisk) RecordSolve(r, options.CaptureContext);
+    }
+
     internal void RecordSolve(PlateSolveResult r, CaptureWcsContext? captureContext) {
         if (r.Success) {
             LastSuccessfulSolve = new LastSolveInfo(r.RaHours, r.DecDeg, DateTime.UtcNow);
@@ -136,7 +140,7 @@ public class PlateSolveService {
         if (primary.IsAvailable) {
             try { onLog?.Invoke($"== {primary.DisplayName} =="); } catch { }
             var result = await primary.SolveAsync(fitsPath, options, ct, onLog);
-            if (result.Success) { RecordSolve(result, options.CaptureContext); return result; }
+            if (result.Success) { RecordSolve(result, options); return result; }
             primaryError = result.Error;
             _logger.LogWarning("Primary solver {Name} failed: {Err}", primary.DisplayName, result.Error);
         } else {
@@ -152,7 +156,7 @@ public class PlateSolveService {
             _logger.LogInformation("Asterion did not solve; trying ASTAP");
             try { onLog?.Invoke($"== fallback: {astap.DisplayName} =="); } catch { }
             var astapResult = await astap.SolveAsync(fitsPath, options, ct, onLog);
-            if (astapResult.Success) { RecordSolve(astapResult, options.CaptureContext); return astapResult; }
+            if (astapResult.Success) { RecordSolve(astapResult, options); return astapResult; }
             primaryError = $"{primaryError}; {astap.DisplayName}: {astapResult.Error}";
         }
 
@@ -173,7 +177,7 @@ public class PlateSolveService {
             // (missing index files, a timeout).
             var blindOptions = blind is AstapSolver ? options : options.ForBlindSolve();
             var blindResult = await blind.SolveAsync(fitsPath, blindOptions, ct, onLog);
-            if (blindResult.Success) { RecordSolve(blindResult, options.CaptureContext); return blindResult; }
+            if (blindResult.Success) { RecordSolve(blindResult, options); return blindResult; }
             return PlateSolveResult.Failed(
                 $"Primary ({primary.DisplayName}) failed: {primaryError}. " +
                 $"Blind fallback ({blind.DisplayName}) failed: {blindResult.Error}");
@@ -203,6 +207,10 @@ public class PlateSolveOptions {
     }
 
     internal CaptureWcsContext? CaptureContext { get; set; }
+    /// <summary>The frame is an old one from disk: where it points says nothing
+    /// about the telescope now, so it must not name the folders of new
+    /// captures.</summary>
+    internal bool FromDisk { get; set; }
     /// <summary>The operator asked for a blind solve: the caller passes no
     /// position, and the dispatcher tries Asterion first when it is installed,
     /// because ASTAP can only spiral out from wherever it starts.</summary>

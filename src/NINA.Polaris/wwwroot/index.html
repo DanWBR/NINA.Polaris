@@ -14802,18 +14802,36 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                         <div x-show="stackTab === 'process'" class="stack-process-pane">
                             <div class="stack-proc-row">
                                 <label x-text="$t('Integration')"></label>
-                                <select x-model="preprocess.method" class="input-sm">
+                                <select x-model="preprocess.method" class="input-sm"
+                                        :disabled="!!preprocess.comet">
                                     <option value="Mean" x-text="$t('Mean')"></option>
                                     <option value="Median" x-text="$t('Median')"></option>
                                     <option value="SigmaClippedMean" x-text="$t('Sigma clip')"></option>
                                 </select>
                                 <label x-text="$t('Drizzle')"></label>
-                                <select x-model.number="preprocess.drizzleScale" class="input-sm">
+                                <select x-model.number="preprocess.drizzleScale" class="input-sm"
+                                        :disabled="!!preprocess.comet">
                                     <option value="1" x-text="$t('Off')"></option>
                                     <option value="2">2x</option>
                                     <option value="3">3x</option>
                                 </select>
                             </div>
+                            <!-- A comet moves against the stars. Followed, it gets
+                                 its own stack and the stars get theirs. The list has
+                                 the ones in the field of the first light. -->
+                            <div class="stack-proc-row" x-effect="loadPreprocessComets()">
+                                <label x-text="$t('Comet')"></label>
+                                <select x-model="preprocess.comet" class="input-sm" style="width:auto; max-width:100%"
+                                        :disabled="!preprocess.comets.length">
+                                    <option value="" x-text="$t(preprocess.comets.length ? 'Not followed' : 'None in this field')"></option>
+                                    <template x-for="c in preprocess.comets" :key="c.name">
+                                        <option :value="c.name" :selected="c.name === preprocess.comet"
+                                                x-text="$t('{name}, magnitude {m}', { name: c.name, m: c.magnitude.toFixed(1) })"></option>
+                                    </template>
+                                </select>
+                            </div>
+                            <p class="hint" x-show="preprocess.comet"
+                               x-text="$t('Makes three masters: the stars with the comet, the stars alone and the comet alone. It uses sigma clip, without drizzle.')"></p>
                             <div class="stack-proc-row">
                                 <label><input type="checkbox" x-model="preprocess.grade">
                                     <span x-text="$t('Grade and drop weak subs')"></span></label>
@@ -14857,6 +14875,8 @@ cd xpra-html5 &amp;&amp; sudo python3 ./setup.py install</pre>
                                         @click="stackRevealOutput(preprocess.job.outputPath)"
                                         x-text="$t('Reveal in Files')"></button>
                             </div>
+                            <p class="hint" x-show="preprocess.job?.phase === 'Done' && preprocess.job?.note"
+                               x-text="preprocess.job?.note"></p>
                             <div class="stats-bar" x-show="preprocess.job?.phase === 'Failed'" style="margin-top:10px">
                                 <span class="text-err">✗ <span x-text="preprocess.job?.error"></span></span>
                             </div>

@@ -207,7 +207,9 @@ centre, and it also moves a little during each frame: at 2 arcseconds per
 minute, a 60-second sub smears it by 2 arcseconds. For a fast comet, use
 shorter exposures.
 
-The subs on disk don't change with this setting.
+The subs on disk don't change with this setting. After the session, STUDIO
+can stack them on the stars and on the comet at the same time
+(@sec-studio-comet).
 
 ## Stacking resolution and memory {#sec-stacking-resolution}
 

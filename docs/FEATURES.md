@@ -297,6 +297,8 @@ Browse, calibrate, and integrate your captured frames on the host.
 - **Calibration**: apply masters to light frames.
 - **Batch stacking**: register and integrate a set of lights into a master,
   with progress reporting.
+- **Comet stacking**: when a comet was in the field, STUDIO stacks the stars
+  and the comet each in its own motion and writes them together and apart.
 - **Drizzle integration**: optional 1x / 2x / 3x drizzle (Fruchter & Hook)
   for well-dithered, undersampled data, with an automatic recommendation
   computed from the frames' measured FWHM so you only upscale when it
