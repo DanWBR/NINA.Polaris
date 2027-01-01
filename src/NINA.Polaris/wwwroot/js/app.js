@@ -5750,6 +5750,7 @@ function ninaApp() {
             this._refreshSkyNight();
             setInterval(() => this._refreshSkyNight(), 30000);
             this._initAssistant();
+            this._guardExternalLinks();
             this.initBattery();
             // loadDeviceName() runs post-auth in _initCore: the endpoint is
             // gated, and calling it here logged a 401 as a red ERROR on every
@@ -7490,14 +7491,18 @@ function ninaApp() {
                 const finish = (tok) => {
                     if (settled) return;
                     settled = true;
-                    window.removeEventListener('message', onMsg);
                     resolve(tok || null);
                 };
+                // Stays on after the timeout below: a late reply no longer
+                // carries the token anywhere, but it still tells us that there
+                // is a shell and what it can do.
                 const onMsg = (ev) => {
                     const d = ev.data;
                     if (!d || typeof d !== 'object' || d.__polarisAuthToken !== true) return;
                     if (!this._authWrapperOriginAllowed(ev.origin)) return;
+                    window.removeEventListener('message', onMsg);
                     this._authWrapperOrigin = ev.origin;
+                    this._shellOpensLinks = d.opensLinks === true;
                     // Same reply carries the mirrored appearance prefs, and
                     // it lands before init() reads any of them.
                     this._prefsRestoreFromWrapper(d.prefs);
@@ -7515,6 +7520,40 @@ function ninaApp() {
                 // falls through quickly enough.
                 setTimeout(() => finish(null), 1500);
             });
+        },
+
+        // An Android app that doesn't say it opens links puts them on top of
+        // itself, and nothing brings Polaris back short of closing it. iOS
+        // hands the link to Safari on its own.
+        _inAndroidShell() {
+            return window.parent !== window && /Android/i.test(navigator.userAgent);
+        },
+
+        // Every <a target="_blank"> of the page passes here. When the shell
+        // can open links, the click follows its normal course.
+        _guardExternalLinks() {
+            document.addEventListener('click', (ev) => {
+                if (ev.defaultPrevented || !this._inAndroidShell() || this._shellOpensLinks) return;
+                const a = ev.target.closest && ev.target.closest('a[target="_blank"]');
+                if (!a || !/^https?:$/.test(a.protocol)) return;
+                ev.preventDefault();
+                this._openExternal(a.href);
+            });
+        },
+
+        async _openExternal(url) {
+            if (this._inAndroidShell() && !this._shellOpensLinks) {
+                // The boot-time question can go unanswered on a slow start.
+                await this._authAskWrapper();
+                if (this._authWrapperOrigin && !this._shellOpensLinks) {
+                    const copied = await this._copyText(url);
+                    this.toast(this.$t(copied
+                        ? 'This version of the Android app can\'t open links in the browser. The address was copied, so you can paste it there. If you update the app, the links open directly.'
+                        : 'This version of the Android app can\'t open links in the browser. Update the app to use them.'), 'warn', 12000);
+                    return;
+                }
+            }
+            window.open(url, '_blank', 'noopener');
         },
 
         async _authPushToWrapper(token) {
@@ -16641,7 +16680,7 @@ function ninaApp() {
                 .filter(Boolean)
                 .some(s => { try { return new URL(s).origin === u.origin; } catch (_) { return false; } });
             if (!allowed) return;
-            window.open(url, '_blank', 'noopener');
+            this._openExternal(url);
         },
 
         _initSkyBridge() {
@@ -36086,11 +36125,9 @@ function ninaApp() {
             // anywhere else only the provider's page is reachable.
             const url = r.signInLocal ? (r.localUrl || r.consentUrl) : (r.consentUrl || r.localUrl);
             if (!url) { r.error = this.$t('No sign in page to open. Start again.'); return; }
-            try {
-                window.open(url, '_blank', 'noopener');
-            } catch (e) {
+            this._openExternal(url).catch(() => {
                 r.error = this.$t('Could not open the sign in page. Copy this address by hand:') + ' ' + url;
-            }
+            });
         },
 
         async rcloneSignInFinish() {
@@ -53572,7 +53609,7 @@ function ninaApp() {
             const url = base
                 + '?title=' + encodeURIComponent(kind === 'discussion' ? '' : '[bug] ')
                 + '&body=' + encodeURIComponent(body);
-            window.open(url, '_blank', 'noopener');
+            this._openExternal(url);
         },
 
         // ─── Self-update (.deb installs and the portable Windows build) ──

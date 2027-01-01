@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
 import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
 import androidx.core.app.ActivityCompat;
@@ -14,6 +15,8 @@ import androidx.core.content.ContextCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+
+import dev.danwbr.polaris.onnx.ExternalLinks;
 
 /**
  * Accepts the Polaris SBC's self-signed HTTPS cert on the LAN.
@@ -61,8 +64,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     static class LanTolerantWebViewClient extends BridgeWebViewClient {
+        private final Bridge bridge;
+
         LanTolerantWebViewClient(Bridge bridge) {
             super(bridge);
+            this.bridge = bridge;
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            return ExternalLinks.open(bridge, request)
+                || super.shouldOverrideUrlLoading(view, request);
         }
 
         @Override

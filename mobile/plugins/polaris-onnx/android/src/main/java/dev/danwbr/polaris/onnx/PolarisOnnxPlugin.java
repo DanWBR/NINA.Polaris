@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.util.Base64;
 import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
 import androidx.webkit.WebViewCompat;
@@ -87,6 +88,12 @@ public class PolarisOnnxPlugin extends Plugin {
                 public void run() {
                     try {
                         wv.setWebViewClient(new com.getcapacitor.BridgeWebViewClient(getBridge()) {
+                            @Override
+                            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                                return ExternalLinks.open(getBridge(), request)
+                                    || super.shouldOverrideUrlLoading(view, request);
+                            }
+
                             @Override
                             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                                 String host = null;

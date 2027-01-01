@@ -6274,5 +6274,7 @@
   "The mount moves to the ISS position in a minute.": "Через минуту монтировка пойдёт к позиции МКС.",
   "The ISS recording is saved.": "Запись МКС сохранена.",
   "The ISS recording didn't work. SKY, ISS says why.": "Запись МКС не удалась. Причина указана в НЕБО, ISS.",
-  "an ISS recording": "запись МКС"
+  "an ISS recording": "запись МКС",
+  "This version of the Android app can't open links in the browser. The address was copied, so you can paste it there. If you update the app, the links open directly.": "Эта версия приложения для Android не может открывать ссылки в браузере. Адрес скопирован, его можно вставить туда. Если обновить приложение, ссылки будут открываться сразу.",
+  "This version of the Android app can't open links in the browser. Update the app to use them.": "Эта версия приложения для Android не может открывать ссылки в браузере. Обновите приложение, чтобы ими пользоваться."
 }

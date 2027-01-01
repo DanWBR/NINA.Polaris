@@ -5582,5 +5582,7 @@
   "The mount moves to the ISS position in a minute.": "",
   "The ISS recording is saved.": "",
   "The ISS recording didn't work. SKY, ISS says why.": "",
-  "an ISS recording": ""
+  "an ISS recording": "",
+  "This version of the Android app can't open links in the browser. The address was copied, so you can paste it there. If you update the app, the links open directly.": "",
+  "This version of the Android app can't open links in the browser. Update the app to use them.": ""
 }
