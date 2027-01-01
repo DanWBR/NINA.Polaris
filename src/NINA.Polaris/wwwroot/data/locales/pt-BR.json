@@ -5975,5 +5975,7 @@
   "The mount moves to the ISS position in a minute.": "A montagem vai para a posição da ISS em um minuto.",
   "The ISS recording is saved.": "A gravação da ISS está salva.",
   "The ISS recording didn't work. SKY, ISS says why.": "A gravação da ISS não funcionou. O motivo está em CÉU, ISS.",
-  "an ISS recording": "uma gravação da ISS"
+  "an ISS recording": "uma gravação da ISS",
+  "This version of the Android app can't open links in the browser. The address was copied, so you can paste it there. If you update the app, the links open directly.": "Esta versão do app para Android não consegue abrir links no navegador. O endereço foi copiado, então você pode colá-lo lá. Se você atualizar o app, os links abrirão direto.",
+  "This version of the Android app can't open links in the browser. Update the app to use them.": "Esta versão do app para Android não consegue abrir links no navegador. Atualize o app para usá-los."
 }

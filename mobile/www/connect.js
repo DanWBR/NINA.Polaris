@@ -338,7 +338,9 @@ function handleAuthRelay(msg, source) {
       try { prefs = prefsRaw ? JSON.parse(prefsRaw) : null; } catch { prefs = null; }
       try {
         source.postMessage(
-          { __polarisAuthToken: true, token: token || null, prefs },
+          // opensLinks: this build hands external links to the device's browser
+          // (ExternalLinks.java). Without the flag the UI doesn't follow them.
+          { __polarisAuthToken: true, token: token || null, prefs, opensLinks: true },
           inst.origin);
       } catch { /* frame went away */ }
     });
