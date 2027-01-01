@@ -37,6 +37,7 @@ public sealed class CometStackTracker {
     private readonly ProfileService? _profiles;
     private readonly ILogger<CometStackTracker> _logger;
     private readonly Func<IImageData, CancellationToken, Task<PlateSolveResult>> _solve;
+    private readonly Func<IReadOnlyList<CometInField>?> _inFrame;
     private readonly object _gate = new();
 
     // The stack in progress.
@@ -45,24 +46,29 @@ public sealed class CometStackTracker {
     private (double Ra, double Dec) _tangent;      // degrees, where the solved frame points
     private (double A, double B, double C, double D)? _toStack;   // degrees on the sky -> stack pixels
     private PlateSolveResult? _solved;             // of the frame being added
+    private bool _elsewhere;                       // the stack starts where the chosen comet isn't
     private int _failures;
     private string _state = "off";
     private double _shift;
 
     public CometStackTracker(CometEphemerisService comets, PlateSolveService solver, EquipmentManager equipment,
-                             ProfileService profiles, ILogger<CometStackTracker> logger)
-        : this(comets, profiles, logger, (image, ct) => SolveAsync(solver, equipment, profiles, image, ct)) { }
+                             ProfileService profiles, CometFieldService field, ILogger<CometStackTracker> logger)
+        : this(comets, profiles, logger, (image, ct) => SolveAsync(solver, equipment, profiles, image, ct),
+               () => field.InFrame(DateTime.UtcNow)) { }
 
     internal CometStackTracker(CometEphemerisService comets, ProfileService? profiles, ILogger<CometStackTracker> logger,
-                               Func<IImageData, CancellationToken, Task<PlateSolveResult>> solve) {
+                               Func<IImageData, CancellationToken, Task<PlateSolveResult>> solve,
+                               Func<IReadOnlyList<CometInField>?>? inFrame = null) {
         _comets = comets;
         _profiles = profiles;
         _logger = logger;
         _solve = solve;
+        _inFrame = inFrame ?? (() => null);
     }
 
     /// <summary>The comet to stack on, or null for the stars. A stack that
-    /// already has frames keeps what it started with.</summary>
+    /// already has frames keeps what it started with, and one that starts with
+    /// this comet out of the frame is on the stars.</summary>
     public string? Selected { get; private set; }
 
     /// <summary>Choose the comet by name; null or empty goes back to the stars.
@@ -85,8 +91,11 @@ public sealed class CometStackTracker {
         get { lock (_gate) return new(Selected, _comet?.Name, _state, Math.Round(_shift, 1)); }
     }
 
-    internal CometSite? Site => _profiles?.Active is { } p && (p.Latitude != 0 || p.Longitude != 0)
-        ? new CometSite(p.Latitude, p.Longitude, p.Altitude) : null;
+    internal CometSite? Site => SiteOf(_profiles);
+
+    /// <summary>The observing site, or null while it isn't set.</summary>
+    internal static CometSite? SiteOf(ProfileService? profiles)
+        => profiles?.Active is { } p && (p.Latitude != 0 || p.Longitude != 0) ? new CometSite(p.Latitude, p.Longitude, p.Altitude) : null;
 
     /// <summary>Forget the stack in progress, not the choice.</summary>
     public void Reset() {
@@ -98,7 +107,10 @@ public sealed class CometStackTracker {
     public async Task PrepareAsync(IImageData frame, bool first, CancellationToken ct) {
         lock (_gate) {
             _solved = null;
-            if (first ? Selected == null : _comet == null || _toStack != null) return;
+            if (first) {
+                _elsewhere = Selected is { } name && _inFrame() is { } here && here.All(c => c.Name != name);
+                if (Selected == null || _elsewhere) return;
+            } else if (_comet == null || _toStack != null) return;
         }
         PlateSolveResult result;
         try { result = await _solve(frame, ct); }
@@ -114,7 +126,7 @@ public sealed class CometStackTracker {
         lock (_gate) {
             var solved = _solved;
             Reset();
-            _comet = Selected is { } name ? _comets.Find(name, 1).FirstOrDefault() : null;
+            _comet = Selected is { } name && !_elsewhere ? _comets.Find(name, 1).FirstOrDefault() : null;
             if (_comet == null) return;
             _start = middle;
             _state = "solving";

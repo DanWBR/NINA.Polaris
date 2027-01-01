@@ -62,14 +62,7 @@ internal static class CometLights {
         double focal = Number(headers, "FOCALLEN", 0), pixel = Number(headers, "XPIXSZ", 0);
         double diagonal = Math.Sqrt(Math.Pow(Number(headers, "NAXIS1", 0), 2) + Math.Pow(Number(headers, "NAXIS2", 0), 2));
         double radius = focal > 0 && pixel > 0 ? diagonal / 2 * pixel * Math.Max(1, Number(headers, "XBINNING", 1)) / focal / 1000 * 180 / Math.PI + 0.1 : 2;
-        const double deg = Math.PI / 180;
-        return comets.AllComets.Select(c => (Comet: c, At: comets.Compute(c, when, site))).Select(x => {
-            double cos = Math.Sin(dec * deg) * Math.Sin(x.At.DecDeg * deg)
-                       + Math.Cos(dec * deg) * Math.Cos(x.At.DecDeg * deg) * Math.Cos((x.At.RaHours * 15 - ra) * deg);
-            return (x.Comet, x.At, Away: Math.Acos(Math.Clamp(cos, -1, 1)) / deg);
-        }).Where(x => x.Away <= radius).OrderBy(x => x.Away)
-          .Select(x => new CometInField(x.Comet.Name, Math.Round(x.At.EstimatedMagnitude, 1),
-              Math.Round(comets.Motion(x.Comet, when, site).ArcsecPerMinute, 2), Math.Round(x.Away, 2))).ToList();
+        return CometFieldService.Near(comets, ra, dec, radius, when, site);
     }
 
     // Where a raw light says it points, for the calibrated one. Under names of
@@ -94,5 +87,3 @@ internal static class CometLights {
     public static double Number(Dictionary<string, FITSHeaderCard> h, string key, double missing)
         => double.TryParse(Text(h, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : missing;
 }
-
-public sealed record CometInField(string Name, double Magnitude, double ArcsecPerMinute, double AwayDeg);

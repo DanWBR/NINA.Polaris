@@ -174,14 +174,16 @@ image) and integrates in colour by default.
 ## Stacking on a comet {#sec-comet-stacking}
 
 A comet moves against the stars, so a stack aligned on the stars turns it
-into a streak. With **Stack on**, in the sidebar, you choose what stays in
-place: **The stars**, which is the default, or a comet.
+into a streak. When there is a comet in the frame, **Stack on** appears in
+the sidebar, and there you choose what stays in place: **The stars**, which
+is the default, or the comet.
 
-1. Point the telescope at the comet (see @sec-comets).
-2. In LIVE, open **Stack on** and pick it. The comets within 3 degrees of
-   where the mount points come first, then the ones above the horizon,
-   brightest first. The line below shows the estimated magnitude of the
-   one you picked and its speed in arcseconds per minute.
+1. Point the telescope at the comet (see @sec-comets). If you use **Slew &
+   Center**, its plate solve also tells Polaris how the camera is rotated,
+   and then the list has exactly the comets inside the frame. Without a
+   plate solve, a comet that is just past an edge can be in the list too.
+2. In LIVE, open **Stack on** and pick it. The line below shows the
+   estimated magnitude of the comet and its speed in arcseconds per minute.
 3. Start the stack. If one is already running, your choice applies from
    the next **Reset**.
 
@@ -190,6 +192,13 @@ sharp. Then it moves the frame by the distance that the comet travelled
 since the first one, which it calculates from the comet's orbit. The
 comet's nucleus stays sharp and the stars become trails. Outlier
 rejection removes part of the trails when the comet is fast.
+
+If **Stack on** doesn't appear, Polaris doesn't expect a comet in the frame.
+It calculates this from the position of the mount, the focal length in the
+rig and the size of the sensor, so check that they are right. If a mount
+isn't connected, it uses the position of the last plate solve for one hour.
+When you go to another target, a comet that is no longer in the frame is
+ignored and the next stack is on the stars.
 
 To turn that distance into pixels, Polaris needs one plate solve, normally
 of the first frame, so a plate solver has to be installed. The line under

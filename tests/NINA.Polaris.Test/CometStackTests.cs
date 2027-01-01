@@ -198,6 +198,26 @@ public class CometStackTests {
     }
 
     [Test]
+    public async Task AStackSomewhereElse_IsOnTheStars() {
+        // The comet chosen for an earlier target isn't in this frame.
+        IReadOnlyList<CometInField> frame = [];
+        var tracker = new CometStackTracker(_comets, null, NullLogger<CometStackTracker>.Instance,
+            (_, _) => { _solves++; return Task.FromResult(Solved()); }, () => frame);
+        var svc = new LiveStackingService(new ImageRelayService(NullLogger<ImageRelayService>.Instance),
+            NullLogger<LiveStackingService>.Instance, comet: tracker) { SigmaRejection = false };
+        tracker.Select("C/2026 X2");
+        await Run(svc, 3);
+        Assert.That(svc.FrameCount, Is.EqualTo(3));
+        Assert.That(_solves, Is.Zero);
+        Assert.That(tracker.Status.State, Is.EqualTo("off"));
+        // Back at the comet, the choice still holds.
+        frame = [new CometInField(tracker.Selected!, 10, 5, 0)];
+        svc.Reset();
+        await Run(svc, 3);
+        Assert.That(tracker.Status.State, Is.EqualTo("tracking"));
+    }
+
+    [Test]
     public void AnUnknownComet_IsRefused() {
         Stack(_ => Solved(), out var tracker);
         Assert.That(tracker.Select("C/1999 Z9"), Is.False);

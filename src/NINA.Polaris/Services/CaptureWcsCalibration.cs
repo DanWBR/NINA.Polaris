@@ -39,14 +39,25 @@ internal sealed record CaptureWcsContext(
                     && image.MetaData.Camera.Name != camera.DeviceName)
                 || !IsFullFrame(image.Properties.Width, camera.MaxX, image.MetaData.Camera.BinX)
                 || !IsFullFrame(image.Properties.Height, camera.MaxY, image.MetaData.Camera.BinY)) return null;
+        return Of(equipment, profiles, camera, telescope, image.Properties.Width, image.Properties.Height,
+            image.MetaData.Camera.BinX, image.MetaData.Camera.BinY, verticallyFlipped);
+    }
+
+    /// <summary>A frame of the whole sensor, without binning, taken now.</summary>
+    internal static CaptureWcsContext? FullFrame(EquipmentManager equipment, ProfileService profiles)
+        => equipment.Camera is { IsConnected: true, MaxX: > 0, MaxY: > 0 } camera
+            && equipment.Telescope is { IsConnected: true, IsSlewing: false } telescope
+            ? Of(equipment, profiles, camera, telescope, camera.MaxX, camera.MaxY, 1, 1, false) : null;
+
+    private static CaptureWcsContext? Of(EquipmentManager equipment, ProfileService profiles, ICamera camera,
+            ITelescope telescope, int width, int height, int binX, int binY, bool verticallyFlipped) {
         var rotator = equipment.Rotator;
         double? angle = rotator is { IsConnected: true } ? rotator.Position : null;
         if (angle.HasValue && !double.IsFinite(angle.Value)) return null;
         return new(camera, telescope, profiles.ActiveEquipmentProfile?.Id,
             profiles.ActiveEquipmentProfile?.FocalLengthMm ?? profiles.Active.FocalLengthMm,
             camera.PixelSizeX, camera.PixelSizeY, camera.MaxX, camera.MaxY,
-            image.Properties.Width, image.Properties.Height, image.MetaData.Camera.BinX,
-            image.MetaData.Camera.BinY, telescope.SideOfPier,
+            width, height, binX, binY, telescope.SideOfPier,
             rotator, angle, verticallyFlipped);
     }
 

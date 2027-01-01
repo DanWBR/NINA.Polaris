@@ -19,16 +19,6 @@ using NINA.Polaris.Services.Sky;
 namespace NINA.Polaris.Endpoints;
 
 public static class SkyEndpoints {
-    // The observing site, or null while it isn't set.
-    private static CometSite? SiteOf(ProfileService profiles)
-        => profiles.Active is { } p && (p.Latitude != 0 || p.Longitude != 0) ? new CometSite(p.Latitude, p.Longitude, p.Altitude) : null;
-
-    private static double Separation(double ra1, double dec1, double ra2, double dec2) {
-        const double d = Math.PI / 180;
-        double a = Math.Sin((dec2 - dec1) * d / 2), b = Math.Sin((ra2 - ra1) * d / 2);
-        return 2 * Math.Asin(Math.Min(1, Math.Sqrt(a * a + Math.Cos(dec1 * d) * Math.Cos(dec2 * d) * b * b))) / d;
-    }
-
     public static void MapSkyEndpoints(this WebApplication app) {
         var group = app.MapGroup("/api/sky");
 
@@ -194,7 +184,7 @@ public static class SkyEndpoints {
             var results = catalog.Search(query);
             // Comets by designation or name, where they are now.
             var now = DateTime.UtcNow;
-            var site = SiteOf(profiles);
+            var site = CometStackTracker.SiteOf(profiles);
             var moving = comets.Find(query).Select(c => {
                 var p = comets.Compute(c, now, site);
                 return new CatalogObject { Name = c.Name, Ra = p.RaHours, Dec = p.DecDeg,
@@ -619,7 +609,7 @@ public static class SkyEndpoints {
             var c = comets.Find(name, 1).FirstOrDefault();
             if (c == null) return Results.NotFound(new { error = "Comet not found" });
             var now = DateTime.UtcNow;
-            var site = SiteOf(profiles);
+            var site = CometStackTracker.SiteOf(profiles);
             var p = comets.Compute(c, now, site);
             var (speed, pa) = comets.Motion(c, now, site);
             return Results.Ok(new {
@@ -627,27 +617,6 @@ public static class SkyEndpoints {
                 magnitude = Math.Round(p.EstimatedMagnitude, 1), distanceAu = Math.Round(p.GeoDistanceAu, 3),
                 arcsecPerMinute = Math.Round(speed, 2), directionDeg = Math.Round(pa)
             });
-        });
-
-        // Comets to choose from: the ones near where the mount points first, then
-        // the ones above the horizon, brightest first.
-        group.MapGet("/comets/list", (CometEphemerisService comets, ProfileService profiles, EquipmentManager equip) => {
-            var now = DateTime.UtcNow;
-            var site = SiteOf(profiles);
-            var scope = equip.Telescope;
-            bool pointing = scope is { IsConnected: true } && !double.IsNaN(scope.RightAscension) && !double.IsNaN(scope.Declination);
-            var all = comets.AllComets.Select(c => {
-                var p = comets.Compute(c, now, site);
-                double alt = site is { } s ? AltitudeService.RaDecToAltAz(p.RaHours, p.DecDeg, now, s.LatitudeDeg, s.LongitudeDeg).Item1 : 0;
-                double? away = pointing ? Separation(p.RaHours * 15, p.DecDeg, scope!.RightAscension * 15, scope.Declination) : null;
-                return (Comet: c, Position: p, Alt: alt, Away: away);
-            }).Where(x => double.IsFinite(x.Position.EstimatedMagnitude))
-              .OrderBy(x => x.Away is < 3 ? x.Away.Value : 1000).ThenBy(x => x.Alt < 0).ThenBy(x => x.Position.EstimatedMagnitude);
-            return Results.Ok(all.Select(x => new {
-                name = x.Comet.Name, magnitude = Math.Round(x.Position.EstimatedMagnitude, 1),
-                arcsecPerMinute = Math.Round(comets.Motion(x.Comet, now, site).ArcsecPerMinute, 1),
-                altitudeDeg = Math.Round(x.Alt), awayDeg = x.Away is { } a ? Math.Round(a, 2) : (double?)null
-            }));
         });
 
         // What the ephemeris is working from, so the UI can say how old it is
