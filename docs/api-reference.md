@@ -187,7 +187,6 @@ how-to guides see the [user guide](user-guide/README.md).
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/sky/tonights-best?lat=&lon=&limit=` | Ranked list of DSOs / Moon / planets / comets observable during tonight's window |
-| GET | `/api/sky/comets/list` | Comets with their magnitude, speed, altitude and distance from where the mount points |
 | GET | `/api/sky/comets/position?name=` | Where a comet is now (J2000, from the site), its magnitude and its motion |
 | GET | `/api/sky/satellites/iss/passes?days=&travelKm=` | Visible passes of the ISS over the site, and its Moon and Sun transits within `travelKm` |
 | POST | `/api/sky/satellites/iss/capture/plan` | Times and direction for recording a pass or a transit, with what stands in the way. Same body as the next one; nothing is scheduled |
@@ -234,7 +233,8 @@ export.
 | POST | `/api/livestack/stop` | Stop live stacking |
 | POST | `/api/livestack/reset` | Reset stack buffer |
 | GET | `/api/livestack/status` | Stack frame count and state |
-| GET / PUT | `/api/livestack/comet` | What the live stack follows: `{ "name": "C/2026 X2" }`, or an empty name for the stars |
+| GET | `/api/livestack/comet` | What the live stack follows, and `inFrame`: the comets inside the current frame |
+| PUT | `/api/livestack/comet` | Choose it: `{ "name": "C/2026 X2" }`, or an empty name for the stars |
 
 ### Simple Sequence (flat list)
 

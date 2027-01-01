@@ -475,7 +475,11 @@ public static class LiveStackEndpoints {
         });
 
         // Stack on a comet instead of the stars. Takes effect on a new stack.
-        group.MapGet("/comet", (LiveStackingService stack) => Results.Ok(stack.Comet?.Status));
+        // The choice is among the comets inside the frame.
+        group.MapGet("/comet", (LiveStackingService stack, CometFieldService field) => {
+            var s = stack.Comet?.Status;
+            return Results.Ok(new { s?.Selected, s?.Following, s?.State, s?.ShiftPx, inFrame = field.InFrame(DateTime.UtcNow) ?? [] });
+        });
         group.MapPut("/comet", (CometStackRequest req, LiveStackingService stack) =>
             stack.Comet?.Select(req.Name) == true
                 ? Results.Ok(stack.Comet.Status)

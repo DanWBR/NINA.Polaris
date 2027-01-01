@@ -1513,11 +1513,11 @@
                                  x-text="stackViewText()"></div>
                         </div>
                     <!-- Stack on the stars or on a comet. A comet moves against
-                         the stars, so on the stars it smears. -->
-                    <div style="padding-bottom:10px">
+                         the stars, so on the stars it smears. Only when there
+                         is a comet in the frame. -->
+                    <div style="padding-bottom:10px" x-show="cometStack.options.length" x-cloak>
                         <div class="text-secondary" style="font-size:13px; margin-bottom:6px">Stack on</div>
-                        <select class="input" x-model="cometStack.selected"
-                                @focus="loadCometStack()" @change="saveCometStack()">
+                        <select class="input" x-model="cometStack.selected" @change="saveCometStack()">
                             <option value="">The stars</option>
                             <template x-for="c in cometStack.options" :key="c.name">
                                 <option :value="c.name" x-text="c.name"

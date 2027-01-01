@@ -414,8 +414,8 @@ function ninaApp() {
         // what kept it from being larger. Null until a colour stack arrives.
         stackView: null,
         // What the live stack is aligned on: '' for the stars, or the name of a
-        // comet from /api/sky/comets/list.
-        cometStack: { selected: '', options: [], loadedAt: 0 },
+        // comet. The options are the comets inside the frame.
+        cometStack: { selected: '', options: [], asked: 0 },
         currentTime: '--:--:--',
         // Battery of the CLIENT device (tablet/phone/laptop showing the
         // UI), via the browser Battery Status API. supported stays false
@@ -5744,7 +5744,6 @@ function ninaApp() {
             this._recomputeBasicMode();
             window.addEventListener('resize', () => this._recomputeBasicMode());
             window.addEventListener('orientationchange', () => this._recomputeBasicMode());
-            this.$watch('tab', (v) => { if (v === 'live') this.loadCometStack(); });
             this.$watch('basicMode', (v) => { if (v) this._basicEnter(); else this._basicExit(); });
             // A new site redraws LIVE's sun/moon and HOME's Tonight card at
             // once; the debounce lets a typed coordinate settle first.
@@ -6170,6 +6169,11 @@ function ninaApp() {
             // refresh. No-ops where self-update is unsupported (supported:false → hidden).
             this.checkUpdate();
             setInterval(() => this.checkUpdate(), 60 * 60 * 1000);
+            // Which comets are in the frame, for LIVE's "Stack on".
+            this.loadCometStack();
+            this.$watch('tab', () => this.loadCometStack());
+            this.$watch('mount.slewing', () => this.loadCometStack());
+            setInterval(() => this.loadCometStack(), 20000);
             this._updResume();
 
             // NET-1: kick the throughput meter immediately. WS opens
@@ -40598,25 +40602,26 @@ function ninaApp() {
             } catch (_) { /* optional panel data */ }
         },
 
-        // Comets for "Stack on": the ones in front of the telescope first.
+        // Comets for "Stack on": the ones inside the frame, and the one that the
+        // stack in progress follows. Asked again while LIVE is open, because the
+        // mount can go to another target.
         async loadCometStack() {
-            if (Date.now() - this.cometStack.loadedAt < 60000) return;
-            this.cometStack.loadedAt = Date.now();
+            if (this.tab !== 'live' || this.basicMode || document.hidden) return;
+            const ask = ++this.cometStack.asked;
             try {
-                const [list, now] = await Promise.all([
-                    this.apiGet('/api/sky/comets/list'), this.apiGet('/api/livestack/comet')]);
-                const options = (list || []).slice(0, 60);
-                const selected = now?.selected || '';
-                if (selected && !options.some(c => c.name === selected)) {
-                    options.unshift((list || []).find(c => c.name === selected) || { name: selected });
-                }
+                const now = await this.apiGet('/api/livestack/comet');
+                if (ask !== this.cometStack.asked) return;   // a newer one, or a choice made meanwhile
+                const options = now?.inFrame || [];
+                if (now?.following && !options.some(c => c.name === now.following)) options.push({ name: now.following });
+                const selected = options.some(c => c.name === now?.selected) ? now.selected : '';
                 this.cometStack.options = options;
                 // The options have to be in the list before the select can show one.
                 this.$nextTick(() => { this.cometStack.selected = selected; });
-            } catch (_) { this.cometStack.loadedAt = 0; }
+            } catch (_) { /* the next round asks again */ }
         },
         async saveCometStack() {
             const name = this.cometStack.selected;
+            this.cometStack.asked++;
             try {
                 await this.apiPut('/api/livestack/comet', { name });
                 if (this.liveStackFrames > 0)
@@ -40640,8 +40645,7 @@ function ninaApp() {
                 return Number.isFinite(c?.magnitude)
                     ? this.$t('Magnitude {m}, moving {n}″ per minute', { m: c.magnitude.toFixed(1), n: c.arcsecPerMinute }) : '';
             }
-            const field = Math.hypot(this.fov?.width || 0, this.fov?.height || 0) / 2;
-            const near = this.cometStack.options.find(c => c.awayDeg != null && c.awayDeg < field);
+            const near = this.cometStack.options[0];
             return near ? this.$t('{name} is in this field', { name: near.name }) : '';
         },
 
