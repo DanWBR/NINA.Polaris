@@ -105,7 +105,14 @@ LIVE tab, both on by default, keep that out of the stack:
   frames came out between about 0.2 and 0.5 and the clear ones between
   1.2 and 1.6.
 
-Both take effect on the next **Reset**, like the other stacking
+**You can change the exposure during a stack.** Polaris scales each frame
+to the exposure of the first one, matches its background (even with
+**Match background** off), and lets it count by how much noise it has, so
+longer subs count more. Where a long sub is saturated, as in the core of a
+bright star, the stack keeps the value of the shorter ones. A change of
+gain isn't compensated: use **Reset** after one.
+
+The two settings take effect on the next **Reset**, like the other stacking
 options. Weighting adds one buffer of 4 bytes per pixel, which the
 automatic choice of stacking resolution accounts for.
 
@@ -161,6 +168,55 @@ There is no mono/colour toggle; the stacker debayers each frame
 (converts the sensor's raw colour-filter mosaic into a full-colour
 image) and integrates in colour by default.
 
+## Live Stacking and EAA / Stacking on a comet
+
+A comet moves against the stars, so a stack aligned on the stars turns it
+into a streak. When there is a comet in the frame, **Stack on** appears in
+the sidebar, and there you choose what stays in place: **The stars**, which
+is the default, or the comet.
+
+1. Point the telescope at the comet (see the "Comets" section). If you use **Slew &
+   Center**, its plate solve also tells Polaris how the camera is rotated,
+   and then the list has exactly the comets inside the frame. Without a
+   plate solve, a comet that is just past an edge can be in the list too.
+2. In LIVE, open **Stack on** and pick it. The line below shows the
+   estimated magnitude of the comet and its speed in arcseconds per minute.
+3. Start the stack. If one is already running, your choice applies from
+   the next **Reset**.
+
+Polaris still aligns every frame on the stars, because they are many and
+sharp. Then it moves the frame by the distance that the comet travelled
+since the first one, which it calculates from the comet's orbit. The
+comet's nucleus stays sharp and the stars become trails. Outlier
+rejection removes part of the trails when the comet is fast.
+
+If **Stack on** doesn't appear, Polaris doesn't expect a comet in the frame.
+It calculates this from the position of the mount, the focal length in the
+rig and the size of the sensor, so check that they are right. If a mount
+isn't connected, it uses the position of the last plate solve for one hour.
+When you go to another target, a comet that is no longer in the frame is
+ignored and the next stack is on the stars.
+
+To turn that distance into pixels, Polaris needs one plate solve, normally
+of the first frame, so a plate solver has to be installed. The line under
+**Stack on** says what is going on:
+
+- **Following**, with how many pixels the comet has moved so far.
+- **Waiting for a plate solve:** the first frame couldn't be solved, and
+  Polaris tries again with the next ones. The frames that fail are left
+  out of the stack.
+- If three frames can't be solved, or the comet isn't in the field, the
+  stack goes on with the stars.
+
+The mount still follows the stars, so the comet moves slowly out of the
+centre, and it also moves a little during each frame: at 2 arcseconds per
+minute, a 60-second sub smears it by 2 arcseconds. For a fast comet, use
+shorter exposures.
+
+The subs on disk don't change with this setting. After the session, STUDIO
+can stack them on the stars and on the comet at the same time
+(the "Lights with a comet" section).
+
 ## Live Stacking and EAA / Stacking resolution and memory
 
 Live stacking is the most memory-hungry thing Polaris does, because the
@@ -191,6 +247,49 @@ and then taking the host down mid-session.
 This setting reduces **only the live view**. Frames saved to disk are
 always written at full sensor resolution, so the subs you keep for
 later processing are never degraded by a choice made here.
+
+### Live Stacking and EAA / Stacking resolution and memory / The size on your screen
+
+The stack in memory and the picture on your screen can have different
+sizes. A colour stack travels to the browser with its full 16 bits per
+channel, so that the histogram and the stretch work on the real data. At
+26 MP that is about 157 MB for every new frame, which is too much for most
+Wi-Fi networks.
+
+So Polaris measures how long the pictures take to arrive at each browser,
+and sends the largest one that arrives in time: within a quarter of the
+time between two frames, from 1 to 5 seconds. If the network gets slower,
+the next pictures are smaller. If it gets faster, they grow again over a
+few frames. Each browser is measured separately, so a computer on the
+cable can show more detail than a tablet on Wi-Fi at the same moment.
+
+For a 26 MP camera stacking at 1:1, with one frame a minute:
+
+| Picture on screen | Size per frame | Network speed it needs |
+|---|---|---|
+| 1562 x 1044 | 10 MB | 16 Mbps |
+| 2083 x 1392 | 17 MB | 28 Mbps |
+| 3124 x 2088 | 39 MB | 63 Mbps |
+| 6248 x 4176 | 157 MB | 251 Mbps |
+
+The line under **Stacking resolution** shows the size on your screen and
+what limits it:
+
+- **the network speed**, with the speed that Polaris measured;
+- **the free memory on the host:** preparing the whole 26 MP picture
+  takes about 700 MB more on the host, so boards with little memory send
+  a smaller one;
+- **Preview quality**, in Settings, Appearance. It is an upper limit. The
+  default, High, stops at about 4096 px, so choose **Native** if you want
+  to see a larger stack whole;
+- **this device:** its graphics can't hold a larger picture, or it took
+  more than 2 seconds to draw one.
+
+The first frame after you open the page always comes at a reduced size
+(about 1500 px on the longest side), because Polaris hasn't measured the
+network yet. None of this changes the stack itself: **Save**, plate
+solving and annotation always use it at its full stacking resolution. A
+mono stack is always sent whole.
 
 ### Live Stacking and EAA / Stacking resolution and memory / What it takes
 

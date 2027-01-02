@@ -207,7 +207,11 @@ public static class SystemEndpoints {
             });
         });
 
-        group.MapGet("/status", (EquipmentManager equip, EquipmentSnapshotService snapshot) => {
+        // session=true adds what is going on: guiding, captures, focus, the
+        // meridian. Left out by default, because the update page polls this
+        // while the host restarts and only reads the version.
+        group.MapGet("/status", (EquipmentManager equip, EquipmentSnapshotService snapshot, bool? session,
+                                 NINA.Polaris.WebSocket.SessionSummary summary) => {
             var process = Process.GetCurrentProcess();
             // PA-7: surface the auto-incrementing 0.1.{days}.{seconds/2}
             // version that NINA.Polaris.csproj computes at build time.
@@ -234,6 +238,7 @@ public static class SystemEndpoints {
                 memoryMb = process.WorkingSet64 / (1024 * 1024),
                 uptime = (DateTime.UtcNow - process.StartTime.ToUniversalTime()).ToString(@"d\.hh\:mm\:ss"),
                 dotnetVersion = RuntimeInformation.FrameworkDescription,
+                session = session == true ? summary.Build() : null,
                 // The snapshot the status tick serves, refreshed every second
                 // on its own thread, so a device that blocks a read (issue
                 // #101: a camera mid-exposure) cannot hold up this request.

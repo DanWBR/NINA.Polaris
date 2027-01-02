@@ -39,7 +39,8 @@ suggest targets, exposures and framing.)
 **It drives the rig, with your approval.** Slewing to a target,
 autofocusing (the "Focusing" chapter), starting guiding, a sequence or a live
 stack, dithering, taking a test frame, cooling the camera, changing the
-filter, nudging the focuser, and opening or closing the dome or roof are
+filter, nudging the focuser, restarting an INDI driver (the program that
+talks to one device), and opening or closing the dome or roof are
 each proposed as an action you **approve**, **review**, or **reject**.
 When it acts, it navigates the Polaris UI to the relevant panel so you can
 watch focus, guiding (the "Autoguiding" chapter), or the stack as it works. If you
@@ -47,6 +48,16 @@ mention rain or clouds coming, it proposes to close the roof right away,
 and on the cloud tier to park the mount as well. (The local tiers can slew, autofocus, start guiding and
 a live stack, dither, take a test frame and close the roof; the other
 actions are cloud-tier extras.)
+
+**It helps with comets and the space station.** It finds a comet by name or
+designation, tells you which comets are in the frame, and can set the live
+stack (the "Live Stacking and EAA" chapter) or a STUDIO stack to follow one. Ask "when can I
+see the ISS?" and it lists the next passes in your local time, and if you
+want a video of one, it proposes to schedule the recording. For a transit in
+front of the Sun it sends you to the ISS tab, because you have to confirm
+the solar filter yourself. (These are extras of the cloud tier and of your
+own key. The local tiers find comets too, and for the space station they
+open the ISS tab.)
 
 **It knows astrophotography.** Grounded, practical answers on focusing,
 guiding, exposure and histograms, filters, polar alignment
@@ -69,6 +80,10 @@ At the telescope you often hold a tablet in cold hands, so the chat offers
 tappable badges (rounded buttons) above the text field. When you tap one,
 Polaris sends it exactly as if you had typed it. The text field always
 stays there, so you can type anything the badges don't cover.
+
+**Language:** The assistant answers in the language that Polaris is set to:
+English, Brazilian Portuguese, Spanish, French, German or Russian. It gives
+times in the time zone of the device you are using.
 
 **Suggestions:** While the chat is empty, and again after every reply, the
 badges suggest what you are likely to ask next. They depend on the tab you

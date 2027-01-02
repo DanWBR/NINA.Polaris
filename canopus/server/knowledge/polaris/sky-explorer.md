@@ -75,6 +75,126 @@ are searchable by name ("Io", "Europa", "Ganymede", "Callisto", "Titan").
 This is the map only: **Center on body** and the night planner know the
 planets, not their moons.
 
+### Sky Explorer and Session Planning / Satellites and the major moons / ISS passes and transits
+
+The **ISS** view, next to the Milky Way one, lists when the station
+crosses your sky in the next ten days. You need to set your location in
+Settings first. Polaris calculates everything on the host, so it works
+without internet, as long as the orbit is recent.
+
+**Visible passes** are the ones you can see: the sky is dark (the Sun is
+more than 6° below the horizon), the station is in sunlight and it is
+more than 10° high. Each one shows when and where it starts, where it is
+highest and where it ends. If a pass starts or ends in the middle of the
+sky, the station is coming out of the Earth's shadow or going into it, and
+the list says so.
+
+**In front of the Moon or the Sun** lists the transits, when the station
+crosses the disc of the Moon or the Sun. A transit lasts from less than a
+second to a few seconds, and it can only be seen from a strip of ground
+some kilometers wide. A transit right at your site is rare, so the list also
+shows the ones up to 10, 25, 50 or 100 km away. Each entry gives the
+distance and direction to the center line (where the station crosses the
+middle of the disc), its coordinates and a link to a map. The time and the
+altitude are the ones of that place. Polaris leaves out the transits in
+front of a Moon less than 3% lit, because that Moon can't be seen and the
+Sun is close to it.
+
+Point the telescope at the Sun only with a solar filter in front of it.
+Without the filter, the Sun damages your eyes and the camera.
+
+When the active rig has a focal length, each entry also
+says how the station looks through it: how many pixels long it is, how long
+it takes to move by one pixel, which is the longest exposure that keeps it
+sharp, and how long it takes to cross the frame. The pixel numbers need the
+camera connected, or its pixel size in the rig.
+
+The orbit loses accuracy within days. Press **Update** and check the time
+again on the day of the pass, above all for a transit, where a second makes
+the difference.
+
+#### Sky Explorer and Session Planning / Satellites and the major moons / Recording it
+
+Polaris can record a pass or a transit by itself. Press **Record...** on the
+entry you want, check the settings and press **Schedule**. Only a transit that
+is visible at your site has the button. If you travel to see one, set the
+location in Settings to the place where you are, and it will be there.
+
+For a pass, the mount doesn't follow the station, because it moves too fast
+across the sky. Polaris points at the place where the station will be highest
+and lets it cross the frame:
+
+1. About eight minutes before the pass, Polaris gets a newer orbit if the one
+   it has is more than a day old, and calculates the time again.
+2. One minute before the mount moves, a message says so on every open screen.
+3. About six minutes before the pass, the mount goes to that place and Polaris
+   checks the field with a plate solve. If it can't solve the field, it goes on
+   with the mount's own pointing and says so.
+4. The tracking stops, the camera starts, and the video runs from some seconds
+   before the station enters the frame until some seconds after it leaves.
+5. Polaris leaves the tracking, or the parked mount, as it was before.
+
+If the station goes into the Earth's shadow close to the highest point, Polaris
+points a little before it, where the station is still lit.
+
+For a transit in front of the Moon at night, the mount goes to the Moon and
+follows it. During the day, and always for the Sun, **Polaris doesn't move the
+mount**: it could sweep past the Sun with nobody there. Point the telescope
+yourself, leave the mount tracking, and Polaris only records. For the Sun, you
+also have to confirm that the solar filter is in place.
+
+The settings are:
+
+- **Exposure:** Polaris suggests the longest one in which the station moves by
+  one pixel. A longer exposure is brighter but blurs it.
+- **Gain** and **Binning** (joining neighboring pixels into one), as in
+  the "Planetary and Lucky Imaging" chapter.
+- **Bits per sample:** 8 makes a file half the size of 16, and lets a slow disk
+  keep up.
+- **Extra time before and after:** 10 seconds on each side covers a small
+  error in the orbit or in the clock of the host.
+
+Focus the telescope before, and leave the camera and the mount free. If a
+sequence, the LIVE loop or something else is running at that time, it goes on
+and the ISS isn't recorded. The schedule isn't kept when Polaris restarts.
+
+The video is a SER file (the format of planetary cameras) in the `planetary`
+folder of the target `ISS`. The ISS view shows its name and the number of the
+frame in which the station should be close to the middle, so that you don't
+have to look for it.
+
+## Sky Explorer and Session Planning / Comets
+
+Search a comet by its designation ("C/2026 X2", "2P") or by its name
+("Encke"), or look in Tonight's Best under the **Comets** chip, which
+lists the ones brighter than magnitude 18 that are up tonight. The map
+draws them too. The card shows where the comet is now and how fast it
+moves, in arcseconds per minute, and **Slew & Center** calculates its
+position again before it moves the mount.
+
+The orbits come from NASA's Jet Propulsion Laboratory (the JPL Small-Body
+Database). When the host has internet, Polaris downloads them once a week:
+the comets that are within about 550 days of their perihelion (the point of
+the orbit closest to the Sun), including the ones discovered recently. The
+**Update** button in Tonight's Best does it right away, and it uses the
+internet of your phone or tablet if the host doesn't have any. Without
+internet at all, Polaris uses the list that came with it.
+
+An orbit changes with time, because the planets pull on the comet. Polaris
+calculates that pull from the date of each orbit until today, so a list
+that is some months old still points the telescope well. We compared the
+positions with JPL's own ephemeris for 31 December 2026: the difference
+was below 1 arcsecond for orbits of the last two years, and 14 arcseconds
+for one of 2015.
+
+The magnitude is only an estimate. Comets are often a magnitude or two
+brighter or dimmer than predicted.
+
+A target in a sequence keeps the coordinates it had when you added it. For
+a comet, add it shortly before you start.
+
+To keep a comet sharp in a live stack, see the "Stacking on a comet" section.
+
 ## Sky Explorer and Session Planning / Offline deep-sky imagery (DSS)
 
 Real deep-sky imagery, the "I can actually see the nebula" background

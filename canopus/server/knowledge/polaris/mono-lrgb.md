@@ -22,7 +22,7 @@ narrowband palette or **PixelMath** modes for everything else.
 
 - A mono camera and filter wheel.
 - At least two per-filter masters already produced by STUDIO's
-  **Integrate**, one `master_*.fits` per filter, landing under
+  **Integrate**, one `master_light_*.fits` per filter, landing under
   `{rig}/integrated/{target}/{filter}/`. RGB needs 3 masters, LRGB
   needs 4, and PixelMath needs as many as your formula references
   (minimum 2). If you have not done the per-filter integration yet,
@@ -38,22 +38,22 @@ A typical mono session lands one of these layouts on disk:
 ```
 # Plain RGB (no luminance), common for fast or short sessions
 {rig}/integrated/M81/
-  R/master_R_30x180s.fits
-  G/master_G_30x180s.fits
-  B/master_B_30x180s.fits
+  R/master_light_M81_R_x30_5400s.fits
+  G/master_light_M81_G_x30_5400s.fits
+  B/master_light_M81_B_x30_5400s.fits
 
 # Classic LRGB (luminance master adds SNR)
 {rig}/integrated/M81/
-  L/master_L_30x180s.fits          (extra L pass for noise control)
-  R/master_R_15x180s.fits
-  G/master_G_15x180s.fits
-  B/master_B_15x180s.fits
+  L/master_light_M81_L_x30_5400s.fits          (extra L pass for noise control)
+  R/master_light_M81_R_x15_2700s.fits
+  G/master_light_M81_G_x15_2700s.fits
+  B/master_light_M81_B_x15_2700s.fits
 
 # Narrowband only (no RGB at all)
 {rig}/integrated/NGC7000/
-  Ha/master_Ha_20x300s.fits
-  OIII/master_OIII_15x300s.fits
-  SII/master_SII_10x300s.fits      (optional, for SHO palette)
+  Ha/master_light_NGC7000_Ha_x20_6000s.fits
+  OIII/master_light_NGC7000_OIII_x15_4500s.fits
+  SII/master_light_NGC7000_SII_x10_3000s.fits      (optional, for SHO palette)
 ```
 
 ## Mono, LRGB, and Narrowband / Opening the Combine dialog

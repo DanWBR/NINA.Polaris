@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "get_status",
-      "description": "Get a live snapshot of the rig: equipment connection, current capture/sequence/plan progress, guider RMS, live-stack frame count, focus, meridian time-to-flip. Use this to answer 'how is it going' or before proposing a correction.",
+      "description": "Get a live snapshot. `session` says what is going on: guiding state and RMS, the running capture, live stack, sequence or plan with its progress, the last autofocus result, minutes to the meridian flip, video and ISS recordings, and the UTC time. `equipment` has each device and whether it is connected. A block that is missing has nothing to report. Use this to answer 'how is it going' or before proposing a correction.",
       "category": "status",
       "mutates": false,
       "requiresApproval": false,
@@ -15,12 +15,15 @@
       },
       "polaris": {
         "method": "GET",
-        "path": "/api/system/status"
+        "path": "/api/system/status",
+        "query": {
+          "session": "true"
+        }
       }
     },
     {
       "name": "get_tonights_best",
-      "description": "List tonight's best deep-sky targets (plus Moon/planets/comets) observable from the user's location and time window, ranked. Use when the user asks what to shoot.",
+      "description": "List tonight's best deep-sky targets for the user's location, night, sky and camera field, plus the Moon, planets, the user's favorites and the brightest comets. ra is in hours and dec in degrees; altDeg is the altitude now, and peakUtc is when it is highest. Use when the user asks what to shoot.",
       "category": "planning",
       "mutates": false,
       "requiresApproval": false,
@@ -30,7 +33,7 @@
           "limit": {
             "type": "integer",
             "default": 20,
-            "description": "How many targets to return."
+            "description": "How many deep-sky targets to return."
           }
         },
         "required": []
@@ -39,15 +42,14 @@
         "method": "GET",
         "path": "/api/sky/tonights-best",
         "query": {
-          "lat": "$ctx.lat",
-          "lon": "$ctx.lon",
-          "limit": "$args.limit"
+          "limit": "$args.limit",
+          "brief": "true"
         }
       }
     },
     {
       "name": "search_catalog",
-      "description": "Find a deep-sky object by name or catalog id (e.g. M16, NGC 7000, Eagle Nebula) and get its coordinates and metadata.",
+      "description": "Find an object by name or catalog id (M16, NGC 7000, PGC 2557, Barnard 33, Eagle Nebula) or a comet by designation or name (C/2026 X2, 2P, Encke) and get its coordinates and metadata. A comet moves, so search it again right before a slew.",
       "category": "planning",
       "mutates": false,
       "requiresApproval": false,
@@ -56,7 +58,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "Name or catalog id."
+            "description": "Name, catalog id or comet designation."
           }
         },
         "required": [
@@ -126,6 +128,106 @@
           "lat": "$ctx.lat",
           "lon": "$ctx.lon"
         }
+      }
+    },
+    {
+      "name": "get_iss_passes",
+      "description": "List the visible passes of the International Space Station over the user's site, and its transits in front of the Moon or the Sun. Times are UTC, so give them in the user's own time. Each pass has `start`, `highest` and `end` with altitude and azimuth, and its magnitude (lower is brighter). A transit that isn't `visible` at the site happens `travelKm` away. `rig` has the focal length and pixel size. The orbit loses accuracy within days, so tell the user to press Update in the ISS tab on the day.",
+      "category": "planning",
+      "mutates": false,
+      "requiresApproval": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "default": 10,
+            "description": "How many days ahead, 1 to 14."
+          },
+          "travelKm": {
+            "type": "integer",
+            "default": 50,
+            "description": "How far the user would travel for a transit, 0 to 200."
+          }
+        },
+        "required": []
+      },
+      "polaris": {
+        "method": "GET",
+        "path": "/api/sky/satellites/iss/passes",
+        "query": {
+          "days": "$args.days",
+          "travelKm": "$args.travelKm"
+        }
+      }
+    },
+    {
+      "name": "record_iss",
+      "description": "Schedule a video of an ISS pass or Moon transit. Take it from get_iss_passes. Some 6 minutes before, Polaris moves the mount to where the station will be, checks the field with a plate solve, lets the mount stand still and records while the station crosses the frame. The camera and mount must be connected, and no sequence or live stack may be running at that time. It is lost if Polaris restarts. Transits of the Sun can only be scheduled by the user in the ISS tab, because they need a solar filter. If the answer has `needsConfirm`, or the Sun is up, send the user to the ISS tab too. MUTATES: moves the telescope and records at the scheduled time. Only inside an approved plan.",
+      "category": "capture",
+      "mutates": true,
+      "requiresApproval": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "transit"
+            ]
+          },
+          "utc": {
+            "type": "string",
+            "description": "The pass's highest.utc, or the transit's utc, exactly as listed."
+          },
+          "body": {
+            "type": "string",
+            "enum": [
+              "Moon"
+            ],
+            "description": "Only for a transit."
+          },
+          "exposure": {
+            "type": "number",
+            "description": "Seconds. The longest one that keeps the station sharp is 0.0573 * rig.pixelSizeUm / (rig.focalLengthMm * speedDegPerSec). Default 0.001."
+          },
+          "gain": {
+            "type": "integer",
+            "description": "Omit to keep the camera's gain."
+          }
+        },
+        "required": [
+          "kind",
+          "utc"
+        ]
+      },
+      "polaris": {
+        "method": "POST",
+        "path": "/api/sky/satellites/iss/capture",
+        "body": {
+          "kind": "$args.kind",
+          "utc": "$args.utc",
+          "body": "$args.body",
+          "exposure": "$args.exposure",
+          "gain": "$args.gain"
+        }
+      }
+    },
+    {
+      "name": "cancel_iss_recording",
+      "description": "Cancel the scheduled ISS recording, or stop the one in progress. MUTATES: ends the recording. Only inside an approved plan.",
+      "category": "capture",
+      "mutates": true,
+      "requiresApproval": true,
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "polaris": {
+        "method": "POST",
+        "path": "/api/sky/satellites/iss/capture/cancel"
       }
     },
     {
@@ -414,7 +516,7 @@
     },
     {
       "name": "show_panel",
-      "description": "Switch the Polaris UI to a panel so the user sees what you're doing or reviewing (e.g. FOCUS while adjusting focus, LIVE to show the stack, PLAN to review the night). Non-destructive; use freely to guide the user.",
+      "description": "Switch the Polaris UI to a panel so the user sees what you're doing or reviewing (e.g. FOCUS while adjusting focus, LIVE to show the stack, PLAN to review the night, ISS for the passes of the space station). Non-destructive; use freely to guide the user.",
       "category": "ui",
       "mutates": false,
       "requiresApproval": false,
@@ -431,6 +533,8 @@
               "sky",
               "tonight",
               "weather",
+              "milkyway",
+              "iss",
               "focus",
               "guide",
               "preview",
@@ -669,7 +773,7 @@
     },
     {
       "name": "integrate_frames",
-      "description": "Align and stack (integrate) a set of already-captured light frames into one master light FITS. Pass the frame paths in framePaths (need at least 2), typically the `selected` paths from grade_frames. Pick an integration method: SigmaClippedMean (default, rejects outliers like planes/satellites), Mean, or Median. Non-destructive: it writes a new master_light file and does not touch the subs or move any hardware. Runs as a background job; the result comes back when done with `stage` ('done' or 'error'), `outputPath` of the new master, `combined` (frames stacked), `dropped` (failed alignment) and `totalExposureSec`. After it finishes, call refresh_library then list_frames (type 'MASTERLIGHT') to locate the master, and preview_frame to show it. drizzleScale 2/3 upsamples for undersampled, well-dithered data (leave at 1 unless the user asks).",
+      "description": "Align and stack (integrate) a set of already-captured light frames into one master light FITS. Pass the frame paths in framePaths (need at least 2), typically the `selected` paths from grade_frames. Pick an integration method: SigmaClippedMean (default, rejects outliers like planes/satellites), Mean, or Median. Subs of different exposure times can go in the same stack. To keep both the stars and a comet sharp, pass `comet` with a name from find_comets_in_light: the job then writes three masters (`outputPath` with both, `starsPath`, `cometPath`), always with SigmaClippedMean and without drizzle, and it may add a `note`. Non-destructive: it writes a new master_light file and does not touch the subs or move any hardware. Runs as a background job; the result comes back when done with `stage` ('done' or 'error'), `outputPath` of the new master, `combined` (frames stacked), `dropped` (failed alignment) and `totalExposureSec`. After it finishes, call refresh_library then list_frames (type 'MASTERLIGHT') to locate the master, and preview_frame to show it. drizzleScale 2/3 upsamples for undersampled, well-dithered data (leave at 1 unless the user asks).",
       "category": "library",
       "mutates": false,
       "requiresApproval": false,
@@ -702,6 +806,10 @@
             ],
             "default": 1,
             "description": "1 = native resolution; 2/3 = drizzle onto a finer grid (undersampled + dithered data only)."
+          },
+          "comet": {
+            "type": "string",
+            "description": "Comet to follow, by the name find_comets_in_light returned. Omit for a normal stack."
           }
         },
         "required": [
@@ -714,7 +822,8 @@
         "body": {
           "framePaths": "$args.framePaths",
           "method": "$args.method",
-          "drizzleScale": "$args.drizzleScale"
+          "drizzleScale": "$args.drizzleScale",
+          "comet": "$args.comet"
         }
       },
       "poll": {
@@ -723,6 +832,32 @@
         "doneField": "inProgress",
         "intervalMs": 3000,
         "maxSeconds": 1800
+      }
+    },
+    {
+      "name": "find_comets_in_light",
+      "description": "List the comets that were in front of the telescope when a light frame was taken, from its FITS header, each with its magnitude and motion. Use it before integrate_frames when the user wants to stack on a comet.",
+      "category": "library",
+      "mutates": false,
+      "requiresApproval": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of one light frame (from list_frames)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "polaris": {
+        "method": "POST",
+        "path": "/api/studio/comets-in-field",
+        "body": {
+          "path": "$args.path"
+        }
       }
     },
     {
@@ -770,8 +905,50 @@
       }
     },
     {
+      "name": "get_comet_stack",
+      "description": "See what the live stack follows, and which comets are in the camera's frame right now (`inFrame`). Use it before set_stack_target.",
+      "category": "livestack",
+      "mutates": false,
+      "requiresApproval": false,
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "polaris": {
+        "method": "GET",
+        "path": "/api/livestack/comet"
+      }
+    },
+    {
+      "name": "set_stack_target",
+      "description": "Choose what the next live stack keeps sharp. That is a comet, by its name in get_comet_stack's `inFrame`, or the stars when the name is an empty string. A stack that is already running keeps what it follows. MUTATES: changes the live stack setting. Only inside an approved plan.",
+      "category": "livestack",
+      "mutates": true,
+      "requiresApproval": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The comet's name, or an empty string for the stars."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "polaris": {
+        "method": "PUT",
+        "path": "/api/livestack/comet",
+        "body": {
+          "name": "$args.name"
+        }
+      }
+    },
+    {
       "name": "dither_now",
-      "description": "Ask the guider to dither now (small random nudge so hot pixels/walking noise average out across subs). MUTATES: moves the mount slightly via the guider. Only inside an approved plan.",
+      "description": "Ask the guider to dither now (small random nudge so hot pixels/walking noise average out across subs). It needs a connected guider. Without one, Polaris can dither with the mount between subs, which is a setting of the live stack and the sequence. MUTATES: moves the mount slightly via the guider. Only inside an approved plan.",
       "category": "guide",
       "mutates": true,
       "requiresApproval": true,
@@ -1016,6 +1193,58 @@
         "path": "/api/files/fits-headers",
         "query": {
           "path": "$args.path"
+        }
+      }
+    },
+    {
+      "name": "get_rig_drivers",
+      "description": "List the INDI drivers of the active rig (Linux hosts), whether each one is running, stopped or missing, and the devices it found. Use it when a device doesn't show up or stopped answering.",
+      "category": "debug",
+      "mutates": false,
+      "requiresApproval": false,
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "polaris": {
+        "method": "GET",
+        "path": "/api/indi/rig-drivers"
+      }
+    },
+    {
+      "name": "control_driver",
+      "description": "Start, stop or restart an INDI driver of the rig. Take its label from get_rig_drivers. Its devices disconnect and the other drivers keep running. Polaris answers with `busy` instead of doing it while a session is running. MUTATES: interrupts that driver's devices. Only inside an approved plan.",
+      "category": "debug",
+      "mutates": true,
+      "requiresApproval": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The driver's label, exactly as listed."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "restart"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "action"
+        ]
+      },
+      "polaris": {
+        "method": "POST",
+        "path": "/api/indi/rig-drivers/driver",
+        "body": {
+          "label": "$args.label",
+          "action": "$args.action"
         }
       }
     },

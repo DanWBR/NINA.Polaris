@@ -587,6 +587,7 @@ builder.Services.AddSingleton<NINA.Polaris.WebSocket.Status.IStatusContributor,
 builder.Services.AddSingleton<NINA.Polaris.WebSocket.Status.IStatusContributor,
     NINA.Polaris.WebSocket.Status.BroadcastStatusContributor>();
 builder.Services.AddSingleton<NINA.Polaris.WebSocket.StatusPayloadBuilder>();
+builder.Services.AddSingleton<NINA.Polaris.WebSocket.SessionSummary>();
 builder.Services.AddSingleton<MeridianFlipService>();
 // Auto meridian flip during LIVE stacking (polls HA, flips when due).
 builder.Services.AddHostedService<MeridianFlipAutoLiveService>();
