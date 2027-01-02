@@ -27,6 +27,7 @@ Messages are `{ v: 1, type, ...payload }`.
 
 | type | payload | meaning |
 |---|---|---|
+| `hello` | `{ locale, timeZone?, utcOffsetMinutes? }` | First message: the language to answer in, and the browser's clock, because Polaris reports times in UTC. |
 | `user` | `{ text, attachments? }` | A user turn. |
 | `approve` | `{ planId }` | Approve a proposed plan; the cloud begins executing its steps. |
 | `reject` | `{ planId, reason? }` | Reject; the cloud revises or asks. |

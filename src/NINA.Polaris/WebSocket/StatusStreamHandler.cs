@@ -32,7 +32,7 @@ public static class StatusStreamHandler {
     // exactly the confusion the link-health work is meant to remove. 30 s
     // still kills a genuinely dead peer, one KeepAliveInterval later.
     private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(30);
-    private static readonly JsonSerializerOptions JsonOpts = new() {
+    internal static readonly JsonSerializerOptions JsonOpts = new() {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         // A non-finite number must never be able to disconnect the operator.
         // System.Text.Json throws on NaN / Infinity, and that exception used to

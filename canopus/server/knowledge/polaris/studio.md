@@ -90,54 +90,69 @@ The viewer opens on any frame with deep zoom and pan (OpenSeadragon
 - **Export**: JPG, PNG, or 16-bit TIFF, landing in
   `{ImageOutputDir}/{Rig}/processed/{Target}/`.
 
-## STUDIO: Calibration and Stacking / The Stack workspace and its slots
+## STUDIO: Calibration and Stacking / The Stacking workspace
 
-The right-hand **Stack** workspace is organized around four slot
-cards: **Lights**, **Darks**, **Flats**, and **Biases**. Each card
-shows a count and the filenames already added, with an "x" next to
-each entry to remove it and a **Clear** button to empty the slot.
-Filling a slot is a browser gesture:
+The **Stacking** tab of STUDIO turns a night of subs into one master
+light. It has a tab for each kind of frame, with the number of files in it:
+**Lights**, **Biases**, **Darks** and **Flats**. A fifth tab, **Process**,
+runs the job.
 
-1. Navigate the file browser to a folder of lights.
-2. Multi-select the frames you want (Ctrl-click, Shift-click).
-3. Click **+ Add to Lights** on the Lights slot card.
-4. The selected paths are added (duplicates are dropped) and the
-   browser selection clears.
-5. Repeat for darks, flats, and biases from their folders.
+1. In a frame tab, press **＋ Add frames…** and pick the files. Or select
+   them first in the file browser (Ctrl-click, Shift-click) and press
+   **From browser**.
+2. Repeat for the biases, darks and flats you have. Only the lights are
+   required, at least two of them. In place of raw calibration frames you
+   can add a single finished master.
+3. Remove a file with the "×" next to it, or empty the tab with **Clear**.
+   **Clear all** empties the four of them.
 
-Slots survive a page refresh and even a server restart, (They are persisted in the browser's localStorage, so they are per client device.) so a stacking session can span evenings. **Clear all
-slots** resets everything when you start a new project.
+The lists survive a page refresh and a server restart, (They are persisted in the browser's localStorage, so they are per client device.) so a stacking session can span evenings. The files don't have to
+be indexed in the library before you stack them.
 
-The Stack pipeline operates on file paths, not on frame-library
-entries: files do not need to be indexed before you can stack them.
-Pick them in the browser and the actions just work.
+### STUDIO: Calibration and Stacking / The Stacking workspace / The one-click run
 
-Below the slots, the action buttons each consume specific slots:
+In **Process**, choose the settings and press **Run**. Polaris builds the
+masters, calibrates the lights with them, and then aligns and integrates
+the lights:
 
-| Button | Consumes | What it does |
+- **Integration**: mean, median, or sigma clip, which is the default (see
+  the "Integration" section). The masters are built with the same method.
+- **Drizzle**: off, 2x or 3x.
+- **Comet**: if one was in the field, Polaris can stack it apart from the
+  stars (see the "Lights with a comet" section).
+- **Grade and drop weak subs**: measures every light (stars, star size and
+  star shape) and integrates only the best ones. You choose the percentage
+  to keep, 80% by default.
+- **Working folder**: where the masters, the calibrated lights and the
+  master light go. Without one, they go to the usual folders of the rig.
+
+If the three calibration tabs are empty, the lights aren't calibrated. If
+only some are, Polaris looks in the library for the masters that are
+missing. If a tab holds a single file that is already a master, Polaris
+uses it as it is. **Abort** stops the job when the current stage ends.
+
+### STUDIO: Calibration and Stacking / The Stacking workspace / One stage at a time
+
+Under **Advanced (per-stage)**, each stage has its own button:
+
+| Button | Uses | What it does |
 |---|---|---|
-| **Master Dark** | Darks | Sigma-clipped mean of the darks, one master per (exposure, gain) group |
-| **Master Flat** | Flats | Sigma-clipped mean of the flats, one master per (filter, gain) group |
-| **Master Bias** | Biases | Sigma-clipped mean of the biases, one master per gain group |
-| **Calibrate** | Lights plus the nearest masters | Subtracts the dark, divides by the flat, optionally subtracts the bias |
-| **Integrate** | Lights (typically calibrated) | Aligns and stacks |
-| **Combine** | Lights grouped by filter | RGB or LRGB channel combination (the "Mono, LRGB, and Narrowband" chapter) |
-| **Color Calibrate** | First light in the slot | Background neutralization and beyond (the "Color Calibration" chapter) |
-| **Siril** | Lights plus optional darks and flats | Delegates the whole job to a Siril script, if installed |
+| **Master Dark**, **Master Flat**, **Master Bias** | The darks, flats or biases, at least two | Combines all of them into one master |
+| **Calibrate Lights** | Lights, plus masters from the library | Subtracts the dark or the bias and divides by the flat |
+| **Grade frames** | Lights | Ranks them, and lets you keep only the good ones in the tab |
+| **Integrate** | Lights, normally calibrated | Aligns and stacks them |
+| **Stack with Siril** | Lights and any calibration frames | Hands the whole job to a Siril script. It shows up only when Siril is installed |
+| **Combine channels** | One master per filter, in the Lights tab | RGB, LRGB or a narrowband palette (the "Mono, LRGB, and Narrowband" chapter) |
+| **Color Cal (PCC)**, **SPCC** | The first file in the Lights tab | Color calibration (the "Color Calibration" chapter) |
 
-Every action runs as a background job on the host. Progress appears
-below the toolbar ("Master in progress... 3/10 darks processed"),
-and completion raises a toast with the output path; click it to jump
-to the file in the browser.
+Every action runs as a background job on the host and shows its progress.
 
 ## STUDIO: Calibration and Stacking / Building master frames
 
 A master is the average of many calibration frames of one kind: many
 darks become one master dark with far less random noise, and likewise
-for flats and biases (the "Glossary" chapter). Select the frames (or fill the
-slot) and run the master action. Polaris auto-detects the frame type
-from the FITS `IMAGETYP` header, and offers three integration
-methods:
+for flats and biases (the "Glossary" chapter). Fill the tab and press the master
+button. Polaris asks for the integration method:
 
 - **Median**: robust against outliers, slightly noisier.
 - **Mean**: lowest noise, but a single cosmic-ray hit survives.
@@ -146,25 +161,27 @@ methods:
   the measured spread), over 2 iterations. The practical best of
   both.
 
-A progress bar ticks per frame. Output lands at
-`calibration/masters/master_{type}_{key}.fits`, where the key encodes
-the group (exposure and gain for darks, filter and gain for flats,
-gain for biases), with `NSUBS` (frame count) and `INTMETH` (method)
-recorded in the FITS header. The master is indexed in the frame
-library automatically, which is what makes the auto-matching below
+All the files in the tab go into **one** master, so put only frames that
+belong together in it: darks of one exposure and gain, flats of one filter.
+
+The master goes to
+`{Rig}/calibration/{Camera}/masters/master_{type}_{key}_x{N}.fits`, where
+the key has the exposure and gain for darks, the filter and gain for flats,
+and the gain for biases, and N is the number of frames. The FITS header
+records `NSUBS` (frame count) and `INTMETH` (method). The master is indexed
+in the frame library, which is what makes the automatic matching below
 possible.
 
 ## STUDIO: Calibration and Stacking / Calibrating lights
 
 Calibration removes the sensor's signature from each light frame:
 the dark current, the vignetting and dust shadows mapped by the flat,
-and the readout offset recorded by the bias. Select the lights (or
-fill the Lights slot) and press **Calibrate**. Polaris picks the
-matching master dark, master flat, and master bias; the auto-match
-can be overridden with per-master dropdowns, and you can also force
-specific masters by adding them to the master slots.
+and the readout offset recorded by the bias. When you press **Calibrate
+Lights**, Polaris looks in the library for the master dark, flat and bias
+that match each light. The one-click run uses the masters it has just built
+instead.
 
-What the auto-match requires:
+What the automatic match requires:
 
 - **The same camera.** A dark is a map of one sensor's dark current
   and a flat is a map of one optical train's dust, so a master from
@@ -180,47 +197,108 @@ What the auto-match requires:
 - **The same filter for a flat**, case-insensitively.
 
 If nothing qualifies, the error names what was being looked for, so
-the fix ("shoot darks at this exposure") is in the message. The per-pixel arithmetic is:
+the fix ("shoot darks at this exposure") is in the message. The per-pixel
+arithmetic is:
 
 ```
-(light - dark - bias) / (flat - flatDark) * mean(flat - flatDark)
+(light - dark) / (flat - flatDark) * mean(flat - flatDark)
 ```
 
-where `flatDark` is a dark matched to the flat's exposure. The
-division flattens vignetting; the final multiplication restores the
-original brightness scale. Output goes to
-`calibrated/{Target}/{Filter}/cal_{originalName}.fits`, and the
+A dark already contains the bias, so the bias is subtracted from the light
+only when there isn't a dark. The `flatDark` is a dark matched to the flat's
+exposure or, without one, the master bias. The division flattens
+vignetting; the final multiplication restores the original brightness
+scale. Output goes to
+`{Rig}/calibrated/{Target}/{Filter}/cal_{originalName}.fits`, and the
 frames appear in the library with a "calibrated" badge.
 
 ## STUDIO: Calibration and Stacking / Integration
 
-Integration (stacking) aligns the calibrated lights and combines
-them into one deep master. Select them and press **Integrate**:
+Integration (stacking) aligns the calibrated lights and combines them into
+one deep master.
 
-- **Alignment**: the star detector and star matcher (the same engine
-  live stacking uses, the "Live Stacking and EAA" chapter) compute a per-frame affine
-  transform (a shift-rotate-scale mapping) relative to a reference
-  frame, chosen as the frame with the best HFR. A sub may be turned by
-  any angle: the ones taken after a meridian flip, on an alt-azimuth
-  mount, or on another night with the camera in a different position are
-  turned back onto the reference. The corners that only some of the subs
-  cover come out noisier.
-- **Integration method**: Average, Median, Sigma-clipped average, or
-  Winsorized (instead of discarding outlier pixels, they are clamped
-  to the threshold, which preserves a little more signal).
-- **Normalization**: None, Scale to mean, or Multiplicative;
-  normalization rescales each frame so sky-brightness differences
-  between frames do not skew the combination.
-- **Outlier rejection**: cosmetic correction (removal of isolated
-  hot and cold pixels) plus sigma rejection of per-pixel outliers,
-  which is what removes satellite trails and cosmic rays.
-- **Weighting**: optionally weight each frame by its HFR, so sharper
-  frames count for more.
+**Alignment:** The star detector and star matcher (the same engine live
+stacking uses, the "Live Stacking and EAA" chapter) compute for each light an affine
+transform (a shift-rotate-scale mapping) onto a reference, which is the
+light with the most stars. A sub may be turned by any angle: the ones taken
+after a meridian flip, on an alt-azimuth mount, or on another night with the
+camera in a different position are turned back onto the reference. The
+corners that only some of the subs cover come out noisier. A light that
+can't be aligned is left out, and the header counts it.
 
-Output:
-`integrated/{Target}/{Filter}/master_{Target}_{Filter}_{N}x{Exp}s.fits`,
-with `NCOMBINE`, `EXPTOTAL`, `INTMETH`, and `REJECT` headers
-recording the recipe.
+**Combination:** There are three methods:
+
+- **Mean**: the lowest noise, but satellite trails and cosmic rays stay.
+- **Median**: removes them, and is a little noisier.
+- **Sigma-clipped mean** (recommended): leaves out, pixel by pixel, the
+  values more than 3 sigma from the mean, over 2 iterations. This is what
+  removes satellite trails and cosmic rays. It works best with ten lights
+  or more.
+
+**Different exposures:** You can integrate lights of different exposures
+together, for example 60 s and 180 s ones. Polaris scales all of them to
+the exposure of the reference light, matches their backgrounds, and lets
+each one count by how much noise it has. The median doesn't use these
+weights, and drizzle combines the lights without scaling them.
+
+When all lights have the same exposure, they are combined as they are, and
+all of them count the same. If the seeing or the focus changed during the
+night, use the grading to leave out the weak ones.
+
+The master goes to
+`{Rig}/integrated/{Target}/{Filter}/master_light_{Target}_{Filter}_x{N}_{total}s.fits`,
+where N is the number of lights and the total is their exposure added up.
+The `NCOMBINE`, `EXPTOTAL`, `INTMETH` and `REJECT` headers record how it was
+made; `REJECT` is the number of lights left out.
+
+### STUDIO: Calibration and Stacking / Integration / Lights with a comet
+
+A comet moves against the stars, so in a normal master it is a streak. In
+C/2024 T5 (ATLAS), for example, five hours of lights spread the comet over
+106 pixels. Polaris can stack the stars and the comet each in its own
+motion.
+
+When you open **Process**, Polaris reads where the first light points and
+when it was taken, and **Comet** lists the comets that were in that field.
+Pick one and press **Run**. (**Integrate**, under Advanced, asks the same
+question.) You get three masters, with these endings in their names:
+
+| Ending | What is in it |
+|---|---|
+| `_comet` | The stars and the comet, both sharp |
+| `_comet_stars` | The stars alone, without the streak |
+| `_comet_only` | The comet alone, on an even background |
+
+: The three masters of a field with a comet {#tbl-studio-comet}
+
+The comet is where it was halfway through the session. Use the first one
+if you want to process the image as usual. The other two are for stretching
+the comet and the field separately: subtract the background of
+`_comet_only` before you add it to the stars.
+
+**How it works:** Polaris aligns the lights on the stars. Then it
+calculates the comet's path from its orbit, and it finds the two layers in
+turns: it takes the comet out of every light to stack the stars, takes the
+stars out to stack the comet along its path, and repeats this four times.
+In the faint parts of the tail, Polaris smooths the comet's layer, so don't
+use it for measurements.
+
+What it needs:
+
+- **The time of each light**, from the `DATE-OBS` header. Up to version
+  0.98.310, Polaris wrote the time of the calibration in the calibrated
+  lights. If yours are that old, calibrate them again.
+- **A plate solver**, to know where the comet falls in the lights. Without
+  one, Polaris uses the position that it wrote in the lights when it took
+  them. It writes one only after a plate solve in the same session.
+- **Enough movement:** while the comet moves less than its own size, part
+  of its glow can't be told from the sky and stays with the stars.
+
+This always uses sigma clip, without drizzle. If the comet can't be seen
+in the lights, you get a normal master of the stars and a message. With a
+monochrome camera, each filter gets its comet at the middle of that
+filter's lights, so the comet doesn't line up when you combine the
+channels.
 
 ### STUDIO: Calibration and Stacking / Integration / Drizzle
 

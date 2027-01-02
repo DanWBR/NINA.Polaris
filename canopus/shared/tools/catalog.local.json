@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "get_status",
-      "description": "Get a live snapshot of the rig: equipment connection, current capture/sequence/plan progress, guider RMS, live-stack frame count, focus, meridian time-to-flip. Use this to answer 'how is it going' or before proposing a correction.",
+      "description": "Get a live snapshot. `session` says what is going on: guiding state and RMS, the running capture, live stack, sequence or plan with its progress, the last autofocus result, minutes to the meridian flip, video and ISS recordings, and the UTC time. `equipment` has each device and whether it is connected. A block that is missing has nothing to report. Use this to answer 'how is it going' or before proposing a correction.",
       "category": "status",
       "mutates": false,
       "requiresApproval": false,
@@ -15,7 +15,10 @@
       },
       "polaris": {
         "method": "GET",
-        "path": "/api/system/status"
+        "path": "/api/system/status",
+        "query": {
+          "session": "true"
+        }
       }
     },
     {
@@ -60,7 +63,7 @@
     },
     {
       "name": "get_tonights_best",
-      "description": "List tonight's best deep-sky targets (plus Moon/planets/comets) observable from the user's location and time window, ranked. Use when the user asks what to shoot.",
+      "description": "List tonight's best deep-sky targets for the user's location, night, sky and camera field, plus the Moon, planets, the user's favorites and the brightest comets. ra is in hours and dec in degrees; altDeg is the altitude now, and peakUtc is when it is highest. Use when the user asks what to shoot.",
       "category": "planning",
       "mutates": false,
       "requiresApproval": false,
@@ -70,7 +73,7 @@
           "limit": {
             "type": "integer",
             "default": 20,
-            "description": "How many targets to return."
+            "description": "How many deep-sky targets to return."
           }
         },
         "required": []
@@ -79,15 +82,14 @@
         "method": "GET",
         "path": "/api/sky/tonights-best",
         "query": {
-          "lat": "$ctx.lat",
-          "lon": "$ctx.lon",
-          "limit": "$args.limit"
+          "limit": "$args.limit",
+          "brief": "true"
         }
       }
     },
     {
       "name": "search_catalog",
-      "description": "Find a deep-sky object by name or catalog id (e.g. M16, NGC 7000, Eagle Nebula) and get its coordinates and metadata.",
+      "description": "Find an object by name or catalog id (M16, NGC 7000, PGC 2557, Barnard 33, Eagle Nebula) or a comet by designation or name (C/2026 X2, 2P, Encke) and get its coordinates and metadata. A comet moves, so search it again right before a slew.",
       "category": "planning",
       "mutates": false,
       "requiresApproval": false,
@@ -96,7 +98,7 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "Name or catalog id."
+            "description": "Name, catalog id or comet designation."
           }
         },
         "required": [
@@ -195,7 +197,7 @@
     },
     {
       "name": "show_panel",
-      "description": "Switch the Polaris UI to a panel so the user sees what you're doing or reviewing (e.g. FOCUS while adjusting focus, LIVE to show the stack, PLAN to review the night). Non-destructive; use freely to guide the user.",
+      "description": "Switch the Polaris UI to a panel so the user sees what you're doing or reviewing (e.g. FOCUS while adjusting focus, LIVE to show the stack, PLAN to review the night, ISS for the passes of the space station). Non-destructive; use freely to guide the user.",
       "category": "ui",
       "mutates": false,
       "requiresApproval": false,
@@ -212,6 +214,8 @@
               "sky",
               "tonight",
               "weather",
+              "milkyway",
+              "iss",
               "focus",
               "guide",
               "preview",
@@ -357,7 +361,7 @@
     },
     {
       "name": "dither_now",
-      "description": "Ask the guider to dither now (small random nudge so hot pixels/walking noise average out across subs). MUTATES: moves the mount slightly via the guider. Only inside an approved plan.",
+      "description": "Ask the guider to dither now (small random nudge so hot pixels/walking noise average out across subs). It needs a connected guider. Without one, Polaris can dither with the mount between subs, which is a setting of the live stack and the sequence. MUTATES: moves the mount slightly via the guider. Only inside an approved plan.",
       "category": "guide",
       "mutates": true,
       "requiresApproval": true,

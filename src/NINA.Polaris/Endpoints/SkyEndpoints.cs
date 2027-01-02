@@ -970,10 +970,13 @@ public static class SkyEndpoints {
         // Ranked list of objects best positioned for observation tonight
         // from the active profile's location. Includes DSOs (from the
         // local catalog) + Moon + visible planets.
-        group.MapGet("/tonights-best", (int? limit, bool? narrowband, TonightsBestService svc) => {
+        // brief=true: the best `limit` deep-sky objects plus the Moon, planets,
+        // favorites and bright comets, instead of a list for every filter chip.
+        group.MapGet("/tonights-best", (int? limit, bool? narrowband, bool? brief, TonightsBestService svc) => {
             var n = Math.Clamp(limit ?? 30, 1, 100);
-            var result = svc.Compute(n, narrowband);
-            return Results.Ok(result);
+            return brief == true
+                ? Results.Ok(TonightsBestBrief.Of(svc.Compute(100, narrowband), n))
+                : Results.Ok(svc.Compute(n, narrowband));
         });
 
         // ---- The site's sky (Bortle / SQM) for Tonight's Best ----

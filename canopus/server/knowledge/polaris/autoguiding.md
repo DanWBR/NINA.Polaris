@@ -138,8 +138,8 @@ and restores as a legacy single slot until you recalibrate once.
   shimmer; **Lowpass** and **Lowpass2** follow only the slow trend
   of the error, ignoring rapid jitter; **Resist-Switch** is
   reluctant to reverse direction, which suits the backlash-prone Dec
-  axis; **Predictive (PE + drift)** is described below; **Identity**
-  applies the raw error with no smoothing. The defaults are
+  axis; **ZFilter** smooths like a longer exposure would; **Predictive
+  PEC**, for RA only, is described below; **Identity** applies the raw error with no smoothing. The defaults are
   Hysteresis for RA and Resist-Switch for Dec, matching PHD2's
   defaults.
 - **Dec backlash comp (auto-measured)**: applies the slack take-up
@@ -167,29 +167,50 @@ and restores as a legacy single slot until you recalibrate once.
   nothing* keeps it as is. **Reverse Dec after flip** toggles the
   Dec-pulse reversal used by *Mirror*.
 
-The **Predictive (PE + drift)** algorithm deserves its own note. It
-is a feed-forward algorithm, meaning it acts before the error shows
-up rather than only reacting afterwards: it learns the mount's
-periodic error (a slow, repeating wobble caused by tiny
-imperfections in the worm gear that drives the RA axis) plus slow
-drift from the recent guiding history, and corrects ahead of the
-error instead of only chasing it, similar in spirit to PHD2's
-Predictive PEC (periodic error correction). It is most useful on
-the RA axis, where worm PE dominates. When you pick it on either
-axis, a small panel appears:
+**Predictive PEC** (periodic error correction) is PHD2's algorithm of
+the same name, ported from PHD2's source code. It is for the RA axis
+only. The gears that drive RA are never perfect, so the mount runs a
+little fast and a little slow in a pattern that repeats with every turn
+of the worm, the screw that drives the main gear. This is the periodic
+error. The other algorithms can only correct the error after the
+guide camera has seen it. Predictive PEC learns the pattern while it
+guides and corrects the next stretch before it shows.
 
-- **Worm period (s, 0 = auto)**: your mount's worm period if you
-  know it; leave at 0 to auto-estimate it from the guiding history.
-- **History (samples)**: how many recent frames feed the fit, about
-  two worm periods; the default is 256.
-- **Feed-forward blend (0 to 1)**: how strongly the prediction is
-  applied on top of the reactive baseline. The default is 0.7;
-  lower is gentler.
+- **When it helps:** on mounts with a large periodic error. If your
+  mount already guides well, you may not see a difference.
+- **Learning:** it needs two turns of the worm. Until then it moves
+  gradually from Hysteresis to the prediction, and the panel shows how
+  far it has come.
+- **Lost star:** once it has learned, it goes on correcting what it
+  predicts while the star is hidden, for example by a thin cloud. The
+  other algorithms stop correcting.
+- **Dithering:** a dither doesn't erase what it learned.
+- **Stopping:** if you start guiding again on the same target before the
+  worm has made 40 % of a turn, it goes on from where it was. After a
+  longer pause, on another target or after a meridian flip, it learns
+  again, but it keeps the worm period.
 
-Predictive always falls back to reactive guiding until the model
-locks on, so it never guides worse than the default. The guide graph
-overlays a dashed predicted curve (amber for RA, pale cyan for Dec)
-so you can see the model tracking the error.
+When you choose it, a small panel appears:
+
+- **Predictive weight**: how much of the prediction is added to each
+  correction. The default is 50 %.
+- **Worm period (s)**: the time of one turn of the worm, in seconds. If
+  you know it, enter it, because the learning then starts closer. PHD2's
+  starting value is 200.
+- **Measure the worm period while guiding**: on by default. Polaris
+  measures the period from the guiding data and saves it on the rig when
+  guiding stops. If the measured period is clearly wrong, turn this off
+  and enter the right one.
+
+The **RA aggressiveness** slider sets how much of the measured error is
+corrected, which PHD2 calls the reactive weight. PHD2 uses 60 % with this
+algorithm, and anything above 100 % counts as 100 %. The guide graph
+draws a dashed amber line with the RA error the model expects before the
+next frame.
+
+There is one difference from PHD2. PHD2's model stops taking new data
+after about 2.8 hours of guiding, and Polaris's keeps the newest data all
+night.
 
 ### Autoguiding / The native guider / Choosing the guide star
 

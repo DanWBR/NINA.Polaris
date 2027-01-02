@@ -186,7 +186,7 @@ how-to guides see the [user guide](user-guide/README.md).
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/sky/tonights-best?lat=&lon=&limit=` | Ranked list of DSOs / Moon / planets / comets observable during tonight's window |
+| GET | `/api/sky/tonights-best?limit=&narrowband=&brief=` | Ranked list of DSOs / Moon / planets / comets observable during tonight's window. `limit` applies before each filter chip gets its own objects, so the list is longer. With `brief=true`, only the best `limit` DSOs plus the Moon, planets, favorites and bright comets |
 | GET | `/api/sky/comets/position?name=` | Where a comet is now (J2000, from the site), its magnitude and its motion |
 | GET | `/api/sky/satellites/iss/passes?days=&travelKm=` | Visible passes of the ISS over the site, and its Moon and Sun transits within `travelKm` |
 | POST | `/api/sky/satellites/iss/capture/plan` | Times and direction for recording a pass or a transit, with what stands in the way. Same body as the next one; nothing is scheduled |
@@ -305,7 +305,7 @@ export.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/system/status` | System info (CPU, RAM, uptime) |
+| GET | `/api/system/status?session=` | Version, platform, uptime and connected equipment. With `session=true`, also what is going on: guiding, captures, sequence or plan, autofocus, meridian flip, recordings |
 | GET | `/api/system/geocode?query=&limit=` | Address geocoding via Nominatim (rate-limited, User-Agent set) |
 | GET | `/api/system/relay` | Relay tunnel status (`state`, `hostname`, `lastError`) |
 | GET | `/api/system/profiles` | List profiles |

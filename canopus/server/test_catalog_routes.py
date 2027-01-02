@@ -75,3 +75,29 @@ def test_every_catalog_endpoint_exists_in_the_polaris_api():
     missing = [(name, method, path) for name, method, path in _calls(catalog)
                if (method, _norm(path)) not in routes]
     assert not missing, f"catalog tools call endpoints that do not exist: {missing}"
+
+
+def _source(*parts):
+    with open(os.path.join(_SRC, "wwwroot", "js", *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+@pytest.mark.skipif(not os.path.isdir(_SRC), reason="needs the Polaris sources beside canopus/")
+def test_every_panel_the_assistant_can_show_exists_in_the_page():
+    nav = re.search(r"const NAV = \{(.*?)\n\s*\};", _source("app.js"), re.S).group(1)
+    known = set(re.findall(r"^\s*(\w+):", nav, re.M))
+    with open(os.path.join(_TOOLS, "catalog.json"), encoding="utf-8") as f:
+        show = next(t for t in json.load(f)["tools"] if t["name"] == "show_panel")
+    missing = set(show["parameters"]["properties"]["tab"]["enum"]) - known
+    assert not missing, f"show_panel offers panels the page doesn't know: {missing}"
+
+
+@pytest.mark.skipif(not os.path.isdir(_SRC), reason="needs the Polaris sources beside canopus/")
+def test_the_assistant_speaks_every_language_of_the_page():
+    from agent import LANGUAGE_NAMES
+    langs = re.findall(r"'([\w-]+)'", re.search(r"SUPPORTED = \[(.*?)\]", _source("i18n.js")).group(1))
+    assert set(langs) == set(LANGUAGE_NAMES)
+    with open(os.path.join(_HERE, "..", "client", "index.html"), encoding="utf-8") as f:
+        page = f.read()
+    for lang in set(langs) - {"en"}:
+        assert len(re.findall(rf"^    '{lang}': [\[{{]", page, re.M)) == 3, lang

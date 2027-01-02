@@ -57,6 +57,8 @@ function makeHarness(script) {
   assert(tc1 && tc1.path === '/api/system/status', 'read: correct tool path');
   assert(h1.out.some(m => m.type === 'assistant'), 'read: assistant reply');
   assert(t1[t1.length - 1] === 'done', 'read: ends with done');
+  assert(h1.agent.messages[h1.agent.messages.length - 1].content === 'All good, guiding is running.', 'read: the reply stays in the history');
+  assert(/time zone is UTC[+-]\d\d:\d\d\./.test(h1.agent.messages[0].content), 'prompt: knows the clock of the page');
 
   // Mutating tool: must PLAN first, not act.
   const h2 = makeHarness([{ text: null, toolCalls: [{ id: '1', name: 'slew_to', arguments: { target: 'M16' } }] }, { text: 'Slewing.', toolCalls: [] }]);

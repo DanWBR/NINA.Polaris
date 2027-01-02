@@ -16143,6 +16143,8 @@ function ninaApp() {
                         sky: () => this.$nextTick(() => this.initSkyViewer && this.initSkyViewer()),
                         tonight: () => this.loadTonightsBest && this.loadTonightsBest(),
                         weather: () => this.loadWeatherForecast && this.loadWeatherForecast(),
+                        milkyway: () => this.loadMilkyWay && this.loadMilkyWay(),
+                        iss: () => this.loadIssPasses && this.loadIssPasses(),
                         focus: null,
                         guide: null,
                         preview: () => this.loadCameraCapabilities && this.loadCameraCapabilities(),
